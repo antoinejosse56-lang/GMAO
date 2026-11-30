@@ -103,10 +103,11 @@ def sb_set_config(key, value):
 
 
 def envoyer_mail(items):
+    """Envoie l'alerte. Renvoie True seulement si Brevo l'a acceptee."""
     key = sb_get_config("brevo_api_key")
     if not key:
-        log("Pas de cle Brevo : email non envoye.")
-        return
+        log("ERREUR : pas de cle Brevo, email non envoye.")
+        return False
     lignes = "".join(f"<tr><td style='padding:6px 10px;font-weight:600;white-space:nowrap'>{t}</td><td style='padding:6px 10px'>{d}</td></tr>" for t, d in items)
     html = (
         "<div style='font-family:Arial,sans-serif;max-width:700px'>"
@@ -122,7 +123,12 @@ def envoyer_mail(items):
               "subject": f"GMAO : {len(items)} anomalie(s) dans les calendriers de reservation", "htmlContent": html},
         timeout=20,
     )
+    if not r.ok:
+        # la raison du refus (cle, adresse internet non autorisee...) est notee dans le journal
+        log(f"ERREUR : email refuse (HTTP {r.status_code}) : {r.text[:300]}")
+        return False
     log(f"Email envoye (HTTP {r.status_code}).")
+    return True
 
 
 def main():
@@ -143,9 +149,11 @@ def main():
     if dry:
         return 0
     h = hashlib.sha1("\n".join(f"{t}|{d}" for t, d in sorted(items)).encode()).hexdigest()[:16] if items else ""
-    if h and h != sb_get_config("lodgify_check_hash"):
-        envoyer_mail(items)
-    if h != (sb_get_config("lodgify_check_hash") or ""):
+    ancien = sb_get_config("lodgify_check_hash") or ""
+    if h and h != ancien and not envoyer_mail(items):
+        log("Liste non memorisee : nouvel essai au prochain passage.")
+        return 1
+    if h != ancien:
         sb_set_config("lodgify_check_hash", h)
     return 0
 
