@@ -211,6 +211,28 @@ function isDubailProfile(){
 function isPersoScopeView(){
   return !!(S.view&&S.view.endsWith('_perso'));
 }
+// Echeance de l'assurance des locataires (colonnes ajoutees par
+// import-factures/add_tenant_assurance_fin.sql : rien ne s'affiche tant
+// qu'elles n'existent pas). Les mails sont envoyes par
+// import-factures/relance_assurances.py, qui tourne sur le NAS.
+function assuranceDateDisponible(){return (S.tenants||[]).some(t=>t&&'assurance_fin' in t);}
+function assuranceBadge(t){
+  if(!t.assurance_fin)return t.assurance_url?'<span class="badge bamber">Date à saisir</span>':'<span class="badge bgray">Aucune</span>';
+  const fin=new Date(t.assurance_fin+'T00:00:00');
+  const jours=Math.round((fin-new Date().setHours(0,0,0,0))/86400000);
+  const d=fin.toLocaleDateString('fr-FR');
+  if(jours<0)return '<span class="badge bred">Échue le '+d+'</span>';
+  return '<span class="badge '+(jours<=30?'bamber':'bgreen')+'">Jusqu\'au '+d+'</span>';
+}
+function assuranceEnvois(t){
+  const m=t.assurance_relance;
+  if(!m||!t.assurance_fin||m.fin!==t.assurance_fin)return '';
+  const d=v=>new Date(v).toLocaleDateString('fr-FR');
+  return [['preavis','Préavis envoyé le '],['relance','Relance envoyée le '],
+    ['alerte_preavis','Préavis non envoyé (adresse mail à corriger) le '],['alerte_relance','Relance non envoyée (adresse mail à corriger) le ']]
+    .filter(([k])=>m[k]&&!(k.startsWith('alerte_')&&m[k.slice(7)]))
+    .map(([k,txt])=>'<br>'+txt+d(m[k])).join('');
+}
 function dubailFilter(str){
   // SAVADUR/Dubail : certains biens/entites portent "Dubail" (l'adresse de
   // l'immeuble), d'autres juste "SAVADUR" (ex: "SAVADUR Administratif" pour
@@ -3731,6 +3753,7 @@ function renderLocatif(){
           +'<td style="font-weight:500">'+fmt(t.loyer_ref)+'</td>'
           +'<td style="font-size:12px">'+(t.charges?fmt(t.charges):'—')+'</td>'
           +'<td style="font-size:12px">'+(t.date_entree?new Date(t.date_entree).toLocaleDateString('fr-FR'):'—')+'</td>'
+          +(assuranceDateDisponible()?'<td style="white-space:nowrap">'+(inactive?'—':assuranceBadge(t))+'</td>':'')
           +'<td><span class="badge '+(inactive?'bgray':t.actif===false?'bgray':'bgreen')+'">'+(inactive?'Inactif':'Actif')+'</span></td>'
           +'<td style="white-space:nowrap">'
             +(canEdit()?'<button class="btn btn-sm" data-edit-tenant="'+t.id+'">&#9998;</button> ':'')
@@ -3752,6 +3775,7 @@ function renderLocatif(){
             +'<th style="font-size:11px">Loyer réf.</th>'
             +'<th style="font-size:11px">Charges</th>'
             +'<th style="font-size:11px">Entrée</th>'
+            +(assuranceDateDisponible()?'<th style="font-size:11px">Assurance</th>':'')
             +'<th style="font-size:11px">Statut</th>'
             +'<th></th>'
           +'</tr></thead>'
@@ -3798,7 +3822,6 @@ function renderLocatif(){
               <div style="display:flex;gap:6px;margin-top:3px">
                 ${t.bail_url?`<a href="${t.bail_url}" target="_blank" style="font-size:10px;color:var(--blue);text-decoration:none">📄 Bail</a>`:''}
                 ${t.edl_url?`<a href="${t.edl_url}" target="_blank" style="font-size:10px;color:var(--green);text-decoration:none">🏠 EDL</a>`:''}
-                ${t.assurance_url?`<a href="${t.assurance_url}" target="_blank" style="font-size:10px;color:var(--amber);text-decoration:none">🛡 Assurance</a>`:''}
                 ${t.assurance_url?`<a href="${t.assurance_url}" target="_blank" style="font-size:10px;color:var(--amber);text-decoration:none">🛡 Assurance</a>`:''}
               </div>
             </div>
@@ -8500,6 +8523,10 @@ function renderModal(){
     <div class="form-group"><label>🛡 Attestation assurance locataire (URL)</label>
       <input id="m-tassur-url" value="${t.assurance_url||''}" placeholder="https://drive.google.com/...">
     </div>
+    ${assuranceDateDisponible()?`<div class="form-group"><label>📅 Échéance de l'assurance</label>
+      <input type="date" id="m-tassur-fin" value="${t.assurance_fin||''}">
+      <div style="font-size:11px;color:var(--text2);margin-top:3px">Mail au locataire 15 jours avant cette date, puis relance 8 jours après si elle n'a pas changé.${assuranceEnvois(t)}</div>
+    </div>`:''}
     <div style="display:flex;gap:8px;margin-bottom:4px;flex-wrap:wrap">
       <button type="button" class="btn btn-sm btn-p" id="btn-open-edl-entree" style="flex:1">📋 État des lieux d'entrée</button>
       <button type="button" class="btn btn-sm" id="btn-open-edl-sortie" style="flex:1" ${!findLogementEdlEntree(t.logement,t.id)?'disabled title="Générez d\'abord l\'état des lieux d\'entrée"':''}>📋 État des lieux de sortie</button>
@@ -10043,6 +10070,7 @@ async function saveModal(){
       caf:q('m-tcaf')?.value==='true',actif:q('m-tact')?.value!=='false',
       bail_url:q('m-tbail-url')?.value||'',edl_url:q('m-tedl-url')?.value||'',
       assurance_url:q('m-tassur-url')?.value||'',
+      ...(q('m-tassur-fin')?{assurance_fin:q('m-tassur-fin').value||null}:{}),
       date_entree:q('m-tent')?.value||null,date_sortie:q('m-tsort')?.value||null,
       tf_surface_m2:parseFloat(q('m-ttf-surf')?.value)||null,
       tf_surface_totale_m2:parseFloat(q('m-ttf-tot')?.value)||null,
