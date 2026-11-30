@@ -31,7 +31,7 @@
   // Capacitor bridge — chargé uniquement dans l'app native
   if(window.Capacitor){document.write('<script src="capacitor.js"><\/script>');}
 </script>
-<script src="session.js?v=5" data-ecran="application"></script>
+<script src="session.js?v=6" data-ecran="application"></script>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
@@ -9631,8 +9631,7 @@ async function saveModal(){
     const visible_assets=[...new Set([...scopeAssetIds,...otherAssetIds])];
     const rec={name,email,role,profile,initials,visible_tabs,readonly_tabs,visible_assets};
     if(m.type==='add-user'){
-      // « password » : ancienne colonne encore obligatoire, laissee vide
-      const{data,error}=await sb.from('users').insert({...rec,password:''}).select(COLONNES_UTILISATEUR).single();
+      const{data,error}=await sb.from('users').insert(rec).select(COLONNES_UTILISATEUR).single();
       if(error){alert('Erreur : '+error.message);return;}
       if(data)S.users.push(data);
     } else {

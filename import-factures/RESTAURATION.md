@@ -8,12 +8,12 @@ on reconstruit dans un projet neuf et vide, on contrôle, puis on y branche les 
 | Fichier | Contenu |
 |---|---|
 | `gmao_base_AAAA-MM-JJ_HHMMSS.zip` | toutes les lignes de tous les tableaux (3 dernières nuits) |
-| `structure_base_AAAA-MM-JJ.sql` | description des tableaux, liens et règles |
+| `structure_base_AAAA-MM-JJ.sql` | description des tableaux, liens, droits d'accès (dont le schéma `gmao`) et protections des fichiers |
 | `manifeste_fichiers.json` | pour chaque document : son emplacement d'origine et sa copie sur le NAS |
 
 Une archive dont le nom finit par `_ALERTE` ou `_INCOMPLETE` est suspecte : prendre la dernière sans suffixe.
 
-**La structure ne se met pas à jour seule.** Après tout changement de tableau ou de colonne, relancer
+**La structure ne se met pas à jour seule.** Après tout changement de tableau, de colonne ou de droit, relancer
 `exporter_structure.sql` dans Supabase (SQL Editor, Run, Export CSV) et déposer le résultat sur le NAS.
 
 ## Étapes
@@ -30,7 +30,7 @@ Une archive dont le nom finit par `_ALERTE` ou `_INCOMPLETE` est suspecte : pren
        psql "CHAINE_DE_CONNEXION" -v ON_ERROR_STOP=1 -f restauration/2_donnees.sql
        psql "CHAINE_DE_CONNEXION" -v ON_ERROR_STOP=1 -f restauration/3_regles.sql
 
-4. Recréer les 4 espaces de stockage (publics, comme aujourd'hui) : `documents-locataires`, `factures-a-valider`,
+4. Recréer les 4 espaces de stockage, **privés** (case « Public » décochée) : `documents-locataires`, `factures-a-valider`,
    `devis-a-valider`, `documents-a-valider`, puis y renvoyer chaque fichier d'après `manifeste_fichiers.json`.
 5. Ressaisir la clé Brevo (elle n'est pas dans la sauvegarde) dans la table `app_config`.
    Les **comptes de connexion** (Supabase Authentication) ne sont pas sauvegardés non plus : fermer les inscriptions
@@ -41,9 +41,13 @@ Une archive dont le nom finit par `_ALERTE` ou `_INCOMPLETE` est suspecte : pren
          select a.id, u.id from auth.users a join public.users u on lower(u.email) = lower(a.email);
 
    Vérifier ensuite chaque liaison : une adresse de connexion peut différer de celle du profil.
-6. Mettre la nouvelle adresse et les nouvelles clés dans `index.html`, `gestion.html`, `saisie.html` et dans le
-   fichier `.env` du NAS.
-7. Contrôler avant de s'en servir : nombre de loyers, quelques documents qui s'ouvrent, envoi d'un mail d'essai.
+6. Mettre la nouvelle adresse et la nouvelle clé publique dans `session.js`, `index.html`, `gestion.html`,
+   `saisie.html`, `rapide.html`, et la nouvelle clé service dans le fichier `.env` du NAS.
+7. Contrôler avant de s'en servir : nombre de loyers, quelques documents qui s'ouvrent, envoi d'un mail d'essai,
+   et avec un compte limité qu'il ne voit que son périmètre. Sans connexion, rien ne doit être lisible.
+
+Une sauvegarde faite avant le nettoyage des comptes contient encore l'ancienne colonne des mots de passe : elle est
+ignorée à la restauration.
 
 ## Ce qui a été testé (26/11/2026)
 

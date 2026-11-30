@@ -5,6 +5,16 @@ with t as (
   from pg_class c join pg_namespace n on n.oid = c.relnamespace
   where n.nspname = 'public' and c.relkind in ('r', 'p')
 ),
+-- droits accordes colonne par colonne (ex. fiche des comptes)
+cp as (
+  select t.relname, r.rolname, lower(x.privilege_type) as droit,
+         string_agg(quote_ident(a.attname), ', ' order by a.attnum) as colonnes
+  from t
+  join pg_attribute a on a.attrelid = t.oid and a.attnum > 0 and not a.attisdropped and a.attacl is not null
+  cross join lateral aclexplode(a.attacl) x
+  join pg_roles r on r.oid = x.grantee
+  group by t.relname, r.rolname, x.privilege_type
+),
 morceaux as (
   select 0 as ordre, '' as nom, '-- ' || version() as def
   union all
@@ -44,6 +54,22 @@ morceaux as (
   from pg_index i join t on t.oid = i.indrelid
   where not exists (select 1 from pg_constraint k where k.conindid = i.indexrelid)
   union all
+  -- schema « gmao » (droits par personne) : doit exister avant les protections qui l'utilisent
+  select 7.1, '', 'set check_function_bodies = off;'
+  union all
+  select 7.2, '', E'cre' || E'ate schema if not exists gmao;
+rev' || E'oke all on schema gmao from public;
+grant usage on schema gmao to authenticated, service_role;'
+  where exists (select 1 from pg_namespace where nspname = 'gmao')
+  union all
+  select 7.3, p.oid::regprocedure::text, pg_get_functiondef(p.oid) || ';'
+  from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+  where n.nspname = 'gmao' and p.prokind in ('f', 'p')
+  union all
+  select 7.4, '', 'rev' || E'oke execute on all functions in schema gmao from public;
+grant execute on all functions in schema gmao to authenticated, service_role;'
+  where exists (select 1 from pg_namespace where nspname = 'gmao')
+  union all
   select 8, p.proname::text, pg_get_functiondef(p.oid) || ';'
   from pg_proc p join pg_namespace n on n.oid = p.pronamespace
   where n.nspname = 'public' and p.prokind in ('f', 'p')
@@ -64,6 +90,22 @@ morceaux as (
            lower(p.permissive), lower(p.cmd), array_to_string(p.roles, ', '),
            coalesce(' using (' || p.qual || ')', ''), coalesce(' with check (' || p.with_check || ')', ''))
   from pg_policies p where p.schemaname = 'public'
+  union all
+  select distinct 11.5, cp.relname::text, format('rev' || 'oke %s on public.%I from anon, authenticated;', cp.droit, cp.relname)
+  from cp
+  union all
+  select 11.6, cp.relname || ' ' || cp.rolname || ' ' || cp.droit,
+         format('grant %s (%s) on public.%I to %I;', cp.droit, cp.colonnes, cp.relname, cp.rolname)
+  from cp
+  union all
+  -- protections des fichiers
+  select 12.5, p.policyname::text,
+         format('dr' || 'op policy if exists %I on storage.objects;', p.policyname) || E'
+' ||
+         format('cre' || 'ate policy %I on storage.objects as %s for %s to %s%s%s;', p.policyname,
+           lower(p.permissive), lower(p.cmd), array_to_string(p.roles, ', '),
+           coalesce(' using (' || p.qual || ')', ''), coalesce(' with check (' || p.with_check || ')', ''))
+  from pg_policies p where p.schemaname = 'storage' and p.tablename = 'objects'
   union all
   select 13, b.id, format('-- espace de stockage %s (public : %s)', b.id, b.public) from storage.buckets b
 )

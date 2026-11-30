@@ -259,7 +259,10 @@
       ev.preventDefault();
       bouton.disabled = true; bouton.textContent = 'Connexion…'; erreur.textContent = '';
       connecter(email.value, passe.value)
-        .then(function () { passe.value = ''; voile.remove(); afficherEtat(); habillerCompte(); })
+        .then(function () {
+          passe.value = ''; voile.remove(); afficherEtat(); habillerCompte();
+          document.dispatchEvent(new CustomEvent('gmao-connecte'));
+        })
         .catch(function (e) {
           erreur.textContent = e.message;
           bouton.disabled = false; bouton.textContent = 'Se connecter';
@@ -269,20 +272,22 @@
     document.body.appendChild(voile);
   }
 
-  // Petite ligne sous le clavier PIN : qui est connecte sur cet appareil
+  // Petite ligne en bas des pages mobiles : qui est connecte sur cet appareil
   function afficherEtat() {
-    var ecran = document.getElementById('pin-screen');
+    var ecran = document.querySelector('[data-etat-compte]');
     if (!ecran) return;
     var ancien = document.getElementById('gmao-etat');
     if (ancien) ancien.remove();
     var s = session();
-    var ligne = element('div', 'text-align:center;font-size:12px;color:#777;margin-top:24px');
+    var ligne = element('div', 'text-align:center;font-size:12px;color:#777;margin:24px 0 8px');
     ligne.id = 'gmao-etat';
     ligne.appendChild(document.createTextNode(s ? 'Connecté : ' + s.email + ' · ' : 'Non connecté · '));
     var lien = element('a', 'color:#185FA5;text-decoration:underline;cursor:pointer', s ? 'se déconnecter' : 'se connecter');
     lien.onclick = function () {
-      if (s && !window.confirm('Se déconnecter de cet appareil ?')) return;
-      oublier(); afficherEtat(); afficherConnexion('');
+      if (!s) return afficherConnexion('');
+      if (!window.confirm('Se déconnecter de cet appareil ?')) return;
+      // page rechargee : plus aucune donnee affichee apres la deconnexion
+      deconnecter().then(function () { location.reload(); });
     };
     ligne.appendChild(lien);
     ecran.appendChild(ligne);

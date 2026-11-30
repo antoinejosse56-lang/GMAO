@@ -1,13 +1,11 @@
 ## Fichiers du projet — statut réel (vérifié le 20/08/2026)
 - index.html — app principale, monolithe actif, mis à jour régulièrement
-- gestion.html — raccourci mobile PIN "Loyer & Meublé" (code 2110), UTILISÉ
+- gestion.html — raccourci mobile "Loyer & Meublé" (connexion, sans code), UTILISÉ
   QUOTIDIENNEMENT sur téléphone. Écrit dans rent_payments et reservations,
   en version simplifiée par rapport à index.html.
-- saisie.html — raccourci mobile PIN "Saisie Crèche/École" (code 2110), UTILISÉ
+- saisie.html — raccourci mobile "Saisie Crèche/École" (connexion, sans code), UTILISÉ
   QUOTIDIENNEMENT sur téléphone. Écrit dans creche_saisies et ecole_saisies,
   en version simplifiée par rapport à index.html.
-- index.html.txt — ancienne version (v104), non référencée nulle part,
-  obsolète, à laisser de côté (pas de suppression pour l'instant)
 
 ## RÈGLE CRITIQUE — tables partagées entre 3 fichiers
 gestion.html et saisie.html écrivent dans EXACTEMENT les mêmes tables
