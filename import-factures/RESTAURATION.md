@@ -46,10 +46,17 @@ Une archive dont le nom finit par `_ALERTE` ou `_INCOMPLETE` est suspecte : pren
 7. Contrôler avant de s'en servir : nombre de loyers, quelques documents qui s'ouvrent, envoi d'un mail d'essai,
    et avec un compte limité qu'il ne voit que son périmètre. Sans connexion, rien ne doit être lisible.
 
-Une sauvegarde faite avant le nettoyage des comptes contient encore l'ancienne colonne des mots de passe : elle est
-ignorée à la restauration.
+Une sauvegarde faite avant le nettoyage des comptes (01/12/2026) contient encore l'ancienne colonne des mots de
+passe, ignorée à la restauration, et un compte administrateur en double : relier alors à la main le compte
+administrateur qui a des écrans.
 
-## Ce qui a été testé (26/11/2026)
+## Ce qui a été testé
+
+**01/12/2026**, base fermée : structure exportée le jour même et sauvegarde de la nuit restaurées sur une base
+d'essai locale. Les trois fichiers passent sans erreur, 51 tableaux identiques (72 465 valeurs), droits contrôlés
+(sans connexion, administrateur, comptes limités). La fiche des comptes était celle d'après le nettoyage.
+
+**26/11/2026** :
 
 * Étapes 2 et 3 sur une base d'essai PostgreSQL 17 locale : 51 tableaux identiques à la sauvegarde
   (67 517 valeurs), liens et règles actifs.
