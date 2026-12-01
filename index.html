@@ -5823,6 +5823,10 @@ function renderFamille(){
     const txNormal=parseFloat(contratCreche.taux_normal||0);
     const depDef=contratCreche.heure_dep_defaut||'09:00';
     const recDef=contratCreche.heure_rec_defaut||'16:30';
+    // Jours de fermeture de la crèche : simple rappel affiché dans le planning, sans effet sur les calculs
+    const fermes=Array.isArray(contratCreche.jours_fermes)?contratCreche.jours_fermes:[];
+    const pad2=n=>String(n).padStart(2,'0');
+    const isoJour=d=>selYear+'-'+pad2(selMonth+1)+'-'+pad2(d);
     function toMin(t){if(!t)return null;const[h,m2]=t.split(':').map(Number);return h*60+m2;}
     const daysInMonth=new Date(selYear,selMonth+1,0).getDate();
     const days=Array.from({length:daysInMonth},(_,i)=>i+1);
@@ -5833,6 +5837,7 @@ function renderFamille(){
     days.forEach(function(d){
       const dow=new Date(selYear,selMonth,d).getDay();
       if(dow===0||dow===6)return;
+      if(fermes.includes(isoJour(d)))return; // crèche fermée = jour non facturé
       const s=saisies.find(x=>x.jour===d);
       if(s&&s.absence_autorisee)return; // absent = not counted
       const depC=s?.heure_contrat_dep||depDef;
@@ -5911,12 +5916,14 @@ function renderFamille(){
       const isWE=dow===0||dow===6;
       const s=saisies.find(x=>x.jour===d);
       const absent=s?.absence_autorisee||false;
-      const bg=isWE?'background:var(--bg2)':absent?'background:#FFF3CD':'';
+      const ferme=fermes.includes(isoJour(d));
+      const bg=isWE?'background:var(--bg2)':ferme?'background:#DCEBFA':absent?'background:#FFF3CD':'';
       const dowLabel=['Dim','Lun','Mar','Mer','Jeu','Ven','Sam'][dow];
       const depC=s?.heure_contrat_dep||(!isWE?depDef:'');
       const recC=s?.heure_contrat_rec||(!isWE?recDef:'');
       return '<tr style="'+bg+'">'
-        +'<td style="font-size:12px;padding:3px 6px;color:'+(isWE?'var(--text3)':absent?'var(--amber)':'var(--text)')+'">'+(''+d).padStart(2,'0')+'/'+('+'+(selMonth+1)).padStart(2,'0')+' '+dowLabel+'</td>'
+        +'<td style="font-size:12px;padding:3px 6px;color:'+(isWE?'var(--text3)':absent?'var(--amber)':'var(--text)')+'">'+pad2(d)+'/'+pad2(selMonth+1)+' '+dowLabel
+          +(ferme?'<div style="font-size:10px;font-weight:700;color:#1565C0">&#9888; Crèche fermée</div>':'')+'</td>'
         // Dépose anticipée
         +'<td style="padding:2px 3px;text-align:center"><input type="time" class="creche-dep" data-day="'+d+'" value="'+(s?.depose_anticipee||'')+'" style="width:75px;font-size:11px;padding:2px 3px;border:0.5px solid var(--border2);border-radius:3px;background:var(--bg)'+(isWE?';opacity:0.3':'')+'"></td>'
         // Récup tardive
@@ -5936,12 +5943,21 @@ function renderFamille(){
 
     const saveBtn='<button class="btn btn-p btn-sm" id="btn-creche-save-all-bot" style="width:100%;margin-top:8px">&#10003; Tout enregistrer</button>';
 
+    const fermesMois=fermes.filter(x=>typeof x==='string'&&x.startsWith(selYear+'-'+pad2(selMonth+1)+'-')).sort();
+    const bandeauFermes=fermesMois.length
+      ?'<div style="margin-bottom:12px;padding:10px 14px;border-radius:8px;background:#DCEBFA;border:1px solid #90CAF9;color:#0D47A1;font-size:13px">'
+        +'<strong>&#9888; Attention, la crèche est fermée certains jours ce mois-ci :</strong> '
+        +fermesMois.map(function(iso){const p=iso.split('-').map(Number);const dt=new Date(p[0],p[1]-1,p[2]);
+          return ['dimanche','lundi','mardi','mercredi','jeudi','vendredi','samedi'][dt.getDay()]+' '+pad2(p[2])+'/'+pad2(p[1]);}).join(', ')
+        +'</div>'
+      :'';
     return tabBar+enfantBar
       +'<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px">'
         +monthBar
         +'<button class="btn btn-sm" id="btn-creche-contrat">&#9881; Horaires contrat</button>'
         +'<button class="btn btn-sm" id="btn-creche-pdf" style="background:var(--green);color:#fff">&#128196; PDF</button>'
       +'</div>'
+      +bandeauFermes
       +headerCard
       +'<div class="card"><div style="overflow-x:auto"><table style="min-width:700px">'
         +'<thead><tr>'
@@ -6003,7 +6019,7 @@ function renderFamille(){
       const IS='width:50px;font-size:11px;padding:2px 4px;border:0.5px solid var(--border2);border-radius:3px;text-align:right;background:var(--bg)';
       const SS='font-size:10px;padding:2px 3px;border:0.5px solid var(--border2);border-radius:3px;background:var(--bg);width:72px';
       return '<tr style="'+rowBg+'">'
-        +'<td style="font-size:11px;padding:3px 6px;font-weight:'+(isMer?'600':'400')+'">'+(''+d).padStart(2,'0')+'/'+('+'+(selMonth+1)).padStart(2,'0')+' '+dowLabel+'</td>'
+        +'<td style="font-size:11px;padding:3px 6px;font-weight:'+(isMer?'600':'400')+'">'+(''+d).padStart(2,'0')+'/'+String(selMonth+1).padStart(2,'0')+' '+dowLabel+'</td>'
         +'<td style="text-align:center;padding:2px">'+(noPeri?'<span style="color:var(--text3);">—</span>':'<input type="number" min="0" step="15" class="ecole-dur-mat" data-day="'+d+'" value="'+(durMat||'')+'" placeholder="0" style="'+IS+'">')+'</td>'
         +'<td style="text-align:center;padding:2px">'+(noPeri?'':'<select class="ecole-type-mat" data-day="'+d+'" style="'+SS+'"><option value="prevu" '+(typeMat==='prevu'?'selected':'')+'>Prévu</option><option value="non_prevu" '+(typeMat==='non_prevu'?'selected':'')+'>N.prévu</option></select>')+'</td>'
         +'<td style="text-align:center;padding:2px">'+(noPeri?'<span style="color:var(--text3);">—</span>':'<input type="number" min="0" step="15" class="ecole-dur-soir" data-day="'+d+'" value="'+(durSoir||'')+'" placeholder="0" style="'+IS+'">')+'</td>'
@@ -6216,6 +6232,7 @@ function buildCrechePdf(){
   const c=enf.contrat_creche||{};
   const depDef=c.heure_dep_defaut||'09:00';
   const recDef=c.heure_rec_defaut||'16:30';
+  const fermes=Array.isArray(c.jours_fermes)?c.jours_fermes:[];
   const saisies=S.crecheSaisies.filter(s=>s.enfant_id===enf.id&&s.annee===y&&s.mois===mo+1);
   const daysInM=new Date(y,mo+1,0).getDate();
   const rows=[];
@@ -6233,9 +6250,12 @@ function buildCrechePdf(){
     const depC=s?.heure_contrat_dep||depDef;
     const recC=s?.heure_contrat_rec||recDef;
     const modified=s&&(s.heure_contrat_dep||s.heure_contrat_rec);
-    rows.push('<tr'+(absent?' style="background:#FDECEA;color:#C0392B"':(modified?' style="background:#FFF9E6;font-weight:600"':''))+'>'
-      +'<td style="padding:5px 10px">'+JOURS[dow]+' '+(''+d).padStart(2,'0')+'/'+('+'+(mo+1)).padStart(2,'0')+'/'+y+'</td>'
-      +(absent
+    const ferme=fermes.includes(y+'-'+String(mo+1).padStart(2,'0')+'-'+String(d).padStart(2,'0'));
+    rows.push('<tr'+(ferme?' style="background:#DCEBFA;color:#0D47A1"':absent?' style="background:#FDECEA;color:#C0392B"':(modified?' style="background:#FFF9E6;font-weight:600"':''))+'>'
+      +'<td style="padding:5px 10px">'+JOURS[dow]+' '+(''+d).padStart(2,'0')+'/'+String(mo+1).padStart(2,'0')+'/'+y+'</td>'
+      +(ferme
+        ?'<td colspan="2" style="text-align:center;padding:5px 10px;font-weight:600">Crèche fermée</td>'
+        :absent
         ?'<td colspan="2" style="text-align:center;padding:5px 10px;font-weight:600">Absent(e)</td>'
         :'<td style="text-align:center;padding:5px 10px">'+depC+'</td>'
         +'<td style="text-align:center;padding:5px 10px">'+recC+'</td>')
@@ -9064,6 +9084,10 @@ function renderModal(){
         +'<div class="form-group"><label>Taux horaire (€/h)</label><input id="cc-tn" type="number" step="0.01" value="'+(c.taux_normal||'')+'"></div>'
         +'<div class="form-group"><label>Taux majoré (€/h)</label><input id="cc-tm" type="number" step="0.01" value="'+(c.taux_majore||'')+'"></div>'
       +'</div>'
+      +'<div class="form-group"><label>Jours de fermeture de la crèche <span style="font-weight:400;color:var(--text2)">(rappel dans le planning, sans effet sur le calcul)</span></label>'
+        +'<textarea id="cc-fermes" rows="4" placeholder="Une date par ligne, ex : 03/02/2027">'
+        +(Array.isArray(c.jours_fermes)?[...c.jours_fermes].filter(x=>typeof x==='string').sort().map(x=>x.split('-').reverse().join('/')).join('\n'):'')
+        +'</textarea></div>'
       +mf;
   }
 
@@ -10193,13 +10217,27 @@ async function saveModal(){
     const mb=S.famille.find(x=>x.id===m.enfantId);
     if(!mb)return;
     const prev=mb.contrat_creche||{};
+    // Jours de fermeture : une date JJ/MM/AAAA par ligne, rangées en AAAA-MM-JJ
+    let joursFermes=prev.jours_fermes;
+    if(q('cc-fermes')){
+      joursFermes=[];
+      for(const ligne of q('cc-fermes').value.split(/[\n,;]+/).map(x=>x.trim()).filter(Boolean)){
+        const p=ligne.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+        const dt=p?new Date(+p[3],+p[2]-1,+p[1]):null;
+        if(!dt||dt.getDate()!==+p[1]||dt.getMonth()!==+p[2]-1){alert('Date non reconnue : « '+ligne+' ». Écrivez une date par ligne, par exemple 03/02/2027.');return;}
+        joursFermes.push(p[3]+'-'+String(+p[2]).padStart(2,'0')+'-'+String(+p[1]).padStart(2,'0'));
+      }
+      joursFermes=[...new Set(joursFermes)].sort();
+    }
     const upd={...prev,
       heure_dep_defaut:q('cc-dep')?.value||null,
       heure_rec_defaut:q('cc-rec')?.value||null,
       taux_normal:parseFloat(q('cc-tn')?.value)||0,
       taux_majore:parseFloat(q('cc-tm')?.value)||0,
-      facture_recue:parseFloat(q('cc-fr')?.value)||0
+      // le champ « facture reçue » n'est pas dans cette fenêtre : on garde la valeur enregistrée au lieu de la remettre à 0
+      facture_recue:q('cc-fr')?(parseFloat(q('cc-fr').value)||0):(prev.facture_recue||0)
     };
+    if(joursFermes!==undefined)upd.jours_fermes=joursFermes;
     const {error}=await sb.from('famille').update({contrat_creche:upd}).eq('id',mb.id);
     if(error){alert('Erreur : '+error.message);return;}
     mb.contrat_creche=upd;
