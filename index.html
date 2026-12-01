@@ -303,12 +303,12 @@ const SALAIRE_PBKDF2_SALT_B64='amAgAqvi/ZBhfhgN/4PeDw==';
 const SALAIRE_PBKDF2_ITERATIONS=210000;
 function b64ToBytes(b64){return Uint8Array.from(atob(b64),c=>c.charCodeAt(0));}
 function bytesToB64(bytes){let s='';bytes.forEach(b=>s+=String.fromCharCode(b));return btoa(s);}
-async function deriveSalaireKey(passphrase){
+async function deriveSalaireKey(passphrase,extractable){
   const enc=new TextEncoder();
   const baseKey=await crypto.subtle.importKey('raw',enc.encode(passphrase),'PBKDF2',false,['deriveKey']);
   return crypto.subtle.deriveKey(
     {name:'PBKDF2',salt:b64ToBytes(SALAIRE_PBKDF2_SALT_B64),iterations:SALAIRE_PBKDF2_ITERATIONS,hash:'SHA-256'},
-    baseKey,{name:'AES-GCM',length:256},false,['encrypt','decrypt']
+    baseKey,{name:'AES-GCM',length:256},!!extractable,['encrypt','decrypt']
   );
 }
 async function salaireEncrypt(key,obj){
@@ -322,6 +322,86 @@ async function salaireDecrypt(key,row){
   const ct=b64ToBytes(row.ciphertext);
   const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv},key,ct);
   return JSON.parse(new TextDecoder().decode(pt));
+}
+// Onglet Salaire : code à 6 chiffres demandé à chaque ouverture, le mot de passe d'origine restant la clé maîtresse
+// (première utilisation de l'appareil, code oublié, trop d'essais). Sur chaque appareil, la clé AES issue du mot de
+// passe est « enveloppée » par une clé tirée du code (PBKDF2, 600 000 tours) puis rangée dans IndexedDB avec l'adresse
+// du compte : ni le mot de passe ni la clé ne sont rangés en clair. 5 codes faux de suite effacent le rangement, la
+// déconnexion aussi, et l'onglet se reverrouille dès qu'on le quitte. Rangement impossible (navigation privée...) :
+// l'onglet demande simplement le mot de passe comme avant.
+const SALAIRE_CODE_ITERATIONS=600000;
+const SALAIRE_CODE_ESSAIS_MAX=5;
+function salaireRangementOuvrir(){
+  return new Promise((ok,ko)=>{
+    const r=indexedDB.open('gmao_salaire',1);
+    r.onupgradeneeded=()=>r.result.createObjectStore('cle');
+    r.onsuccess=()=>ok(r.result);
+    r.onerror=()=>ko(r.error);
+  });
+}
+async function salaireRangement(action,valeur){
+  const db=await salaireRangementOuvrir();
+  try{
+    return await new Promise((ok,ko)=>{
+      const tx=db.transaction('cle',action==='lire'?'readonly':'readwrite');
+      const st=tx.objectStore('cle');
+      const rq=action==='lire'?st.get('courante'):action==='ecrire'?st.put(valeur,'courante'):st.delete('courante');
+      tx.oncomplete=()=>ok(rq.result);
+      tx.onerror=()=>ko(tx.error);
+    });
+  }finally{db.close();}
+}
+async function salaireCodeCle(code,sel){
+  const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(code),'PBKDF2',false,['deriveKey']);
+  return crypto.subtle.deriveKey({name:'PBKDF2',salt:sel,iterations:SALAIRE_CODE_ITERATIONS,hash:'SHA-256'},
+    base,{name:'AES-GCM',length:256},false,['encrypt','decrypt']);
+}
+// Range, pour ce compte et cet appareil, la clé issue du mot de passe enveloppée par le code
+async function salaireCodeEnregistrer(passphrase,code){
+  const brute=await crypto.subtle.exportKey('raw',await deriveSalaireKey(passphrase,true));
+  const sel=crypto.getRandomValues(new Uint8Array(16));
+  const iv=crypto.getRandomValues(new Uint8Array(12));
+  const enveloppe=await crypto.subtle.encrypt({name:'AES-GCM',iv},await salaireCodeCle(code,sel),brute);
+  await salaireRangement('ecrire',{compte:GMAOSession.session()?.email||'',sel,iv,enveloppe,essais:0});
+  S._salaireCode=true;
+}
+async function salaireCodeOublier(){
+  try{await salaireRangement('effacer');}catch(e){}
+  S._salaireCode=false;
+}
+// Un code existe-t-il déjà pour le compte connecté sur cet appareil ?
+async function salaireCodeLire(){
+  try{
+    const rec=await salaireRangement('lire');
+    const compte=GMAOSession.session()?.email||'';
+    if(rec&&rec.enveloppe&&compte&&rec.compte===compte)S._salaireCode=true;
+    else{if(rec)await salaireRangement('effacer');S._salaireCode=false;}
+  }catch(e){S._salaireCode=false;}
+  S._salaireLu=true;
+  render();
+}
+// Ouvre avec le code : renvoie {key,decoded} ou lève 'code' (faux, avec .restants), 'essais' (rangement effacé),
+// 'obsolete' (le mot de passe a changé depuis : rangement effacé) ou 'absent'
+async function salaireCodeOuvrir(code){
+  const rec=await salaireRangement('lire');
+  if(!rec||!rec.enveloppe)throw new Error('absent');
+  const essais=(rec.essais||0)+1;
+  await salaireRangement('ecrire',{...rec,essais}); // l'essai est compté avant d'être tenté
+  let brute;
+  try{brute=await crypto.subtle.decrypt({name:'AES-GCM',iv:rec.iv},await salaireCodeCle(code,rec.sel),rec.enveloppe);}
+  catch(e){
+    if(essais>=SALAIRE_CODE_ESSAIS_MAX){await salaireCodeOublier();throw new Error('essais');}
+    const err=new Error('code');err.restants=SALAIRE_CODE_ESSAIS_MAX-essais;throw err;
+  }
+  const key=await crypto.subtle.importKey('raw',brute,'AES-GCM',false,['encrypt','decrypt']);
+  const decoded=[];
+  try{
+    for(const row of (S.salaireRaw||[])){
+      decoded.push({id:row.id,periode:row.periode,type:row.type,data:await salaireDecrypt(key,row)});
+    }
+  }catch(e){await salaireCodeOublier();throw new Error('obsolete');}
+  await salaireRangement('ecrire',{...rec,essais:0});
+  return{key,decoded};
 }
 // Types de document (bien_documents.type) - partagee entre le formulaire
 // "add-bien-document" et l'ecran de classification "Documents a valider"
@@ -1578,6 +1658,8 @@ function render(){
   const root = document.getElementById('root');
   if (!S.currentUser) { root.innerHTML = renderLogin(); bindLogin(); return; }
   try{if(Array.isArray(S.tenants))S.tenants.sort(compareTenantsOrdre);}catch(e){}
+  // l'onglet Salaire se reverrouille dès qu'on le quitte : le code est redemandé à la prochaine ouverture
+  if(S.salaireKey&&!(S.view==='famille'&&S.familleTab==='salaire')){S.salaireKey=null;S.salaireFiches=null;S._salaireMdp=false;}
   appliquerDroitsPages();
   root.innerHTML = avecPerimetre(()=>S.fieldMode ? renderFieldApp() : renderApp());
   // raccourcis de l'accueil mobile : seulement ceux des pages autorisees
@@ -5607,14 +5689,36 @@ function renderFinances(){
 // persisté (ni localStorage ni Supabase) - revérrouillé à chaque rechargement.
 function renderSalaireTab(tabBar){
   const fmtE=n=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',minimumFractionDigits:2}).format(n||0);
+  if(!S.salaireKey&&!S._salaireLu){
+    if(!S._salaireLecture){S._salaireLecture=true;salaireCodeLire();}
+    return tabBar+'<div class="card" style="max-width:380px;margin:40px auto;text-align:center;color:var(--text2)">Chargement…</div>';
+  }
   if(!S.salaireKey){
+    const champ='width:100%;padding:10px;margin-bottom:10px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);box-sizing:border-box';
+    const champCode=champ+';text-align:center;letter-spacing:6px;font-size:18px';
+    const info=S._salaireInfo||'';S._salaireInfo='';
+    // code déjà défini sur cet appareil : on ne demande que le code (sauf « code oublié »)
+    if(S._salaireCode&&!S._salaireMdp){
+      return tabBar+`<div class="card" style="max-width:380px;margin:40px auto;text-align:center">
+        <div style="font-size:32px;margin-bottom:10px">🔒</div>
+        <div style="font-weight:600;margin-bottom:16px">Fiches de salaire</div>
+        <input type="password" id="salaire-code" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="Code à 6 chiffres" style="${champCode}">
+        <button class="btn btn-p" id="btn-salaire-code" style="width:100%">🔓 Ouvrir</button>
+        <div id="salaire-unlock-error" style="color:var(--red);font-size:12px;margin-top:8px">${info}</div>
+        <div style="margin-top:14px"><a href="#" id="btn-salaire-mdp" style="font-size:12px;color:var(--text2)">Code oublié ? Utiliser le mot de passe</a></div>
+      </div>`;
+    }
     return tabBar+`<div class="card" style="max-width:380px;margin:40px auto;text-align:center">
       <div style="font-size:32px;margin-bottom:10px">🔒</div>
       <div style="font-weight:600;margin-bottom:4px">Fiches de salaire chiffrées</div>
       <div style="font-size:12px;color:var(--text2);margin-bottom:16px">Mot de passe disponible sur le NAS (Famille/Salaire/_cle_dechiffrement.txt)</div>
-      <input type="password" id="salaire-passphrase" placeholder="Mot de passe" style="width:100%;padding:10px;margin-bottom:10px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);box-sizing:border-box">
+      <input type="password" id="salaire-passphrase" placeholder="Mot de passe" style="${champ}">
+      <div style="font-size:12px;color:var(--text2);margin:6px 0">Code à 6 chiffres à saisir ensuite à chaque ouverture de cet onglet sur cet appareil (laisser vide pour ne pas en définir) :</div>
+      <input type="password" id="salaire-code-new" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="Nouveau code" style="${champCode}">
+      <input type="password" id="salaire-code-conf" inputmode="numeric" pattern="[0-9]*" maxlength="6" autocomplete="off" placeholder="Confirmer le code" style="${champCode}">
       <button class="btn btn-p" id="btn-salaire-unlock" style="width:100%">🔓 Déverrouiller</button>
-      <div id="salaire-unlock-error" style="color:var(--red);font-size:12px;margin-top:8px"></div>
+      <div id="salaire-unlock-error" style="color:var(--red);font-size:12px;margin-top:8px">${info}</div>
+      ${S._salaireCode?'<div style="margin-top:14px"><a href="#" id="btn-salaire-retour" style="font-size:12px;color:var(--text2)">Revenir au code</a></div>':''}
     </div>`;
   }
   const year=S.salaireYear||new Date().getFullYear();
@@ -11791,7 +11895,7 @@ function bindAll(){
   const btnExportRng=document.getElementById('btn-export-rng');
   if(btnExportRng)btnExportRng.onclick=exportRangementsExcel;
   document.querySelectorAll('[data-nav]').forEach(el=>el.onclick=()=>{S.view=el.dataset.nav;S.selectedAsset=null;S.filter={cat:'all',search:''};if(!['topology','bien_savadur','bien_perso'].includes(el.dataset.nav)){S.topoState.zoneId=null;S.topoState.subZoneId=null;S.topoState.tradeId=null;}if(el.dataset.nav==='factures_savadur')S.factTab='savadur';if(el.dataset.nav==='factures_perso')S.factTab='perso';if(el.dataset.nav==='finances_savadur')S.finFactCpte='savadur';if(el.dataset.nav==='finances_perso')S.finFactCpte='perso';render();});
-  if(q('btn-logout'))q('btn-logout').onclick=async()=>{await GMAOSession.deconnecter();location.reload();};
+  if(q('btn-logout'))q('btn-logout').onclick=async()=>{await salaireCodeOublier();await GMAOSession.deconnecter();location.reload();};
   if(q('btn-back'))q('btn-back').onclick=()=>{S.view=S.assetDetailFrom||'topology';S.selectedAsset=null;render();};
   if(q('btn-add-tool'))q('btn-add-tool').onclick=()=>{S.modal={type:'add-tool'};render();};
   if(q('btn-add-vehicle'))q('btn-add-vehicle').onclick=()=>{S.modal={type:'add-asset',forceCategory:'Véhicule'};render();};
@@ -13717,8 +13821,15 @@ function bindAll(){
   const btnSalaireUnlock=document.getElementById('btn-salaire-unlock');
   if(btnSalaireUnlock)btnSalaireUnlock.onclick=async()=>{
     const pass=document.getElementById('salaire-passphrase')?.value||'';
+    const codeNew=document.getElementById('salaire-code-new')?.value||'';
+    const codeConf=document.getElementById('salaire-code-conf')?.value||'';
     const errEl=document.getElementById('salaire-unlock-error');
     if(!pass)return;
+    if((codeNew||codeConf)&&(!/^\d{6}$/.test(codeNew)||codeNew!==codeConf)){
+      if(errEl)errEl.textContent='Le code doit comporter 6 chiffres, identiques dans les deux champs.';
+      return;
+    }
+    btnSalaireUnlock.disabled=true;btnSalaireUnlock.textContent='Vérification…';
     try{
       const key=await deriveSalaireKey(pass);
       const decoded=[];
@@ -13728,15 +13839,56 @@ function bindAll(){
           decoded.push({id:row.id,periode:row.periode,type:row.type,data});
         }catch(e){throw new Error('mauvais mot de passe');}
       }
+      // un nouveau code remplace l'ancien sur cet appareil ; sans code, l'ancien (éventuel) est conservé
+      if(codeNew){try{await salaireCodeEnregistrer(pass,codeNew);}catch(e){S._salaireInfo='';}}
       S.salaireKey=key;
       S.salaireFiches=decoded;
+      S._salaireMdp=false;
       render();
     }catch(e){
+      btnSalaireUnlock.disabled=false;btnSalaireUnlock.textContent='🔓 Déverrouiller';
       if(errEl)errEl.textContent='Mot de passe incorrect.';
     }
   };
-  const salairePassInput=document.getElementById('salaire-passphrase');
-  if(salairePassInput)salairePassInput.onkeydown=(e)=>{if(e.key==='Enter')btnSalaireUnlock?.click();};
+  ['salaire-passphrase','salaire-code-new','salaire-code-conf'].forEach(id=>{
+    const el=document.getElementById(id);
+    if(el)el.onkeydown=(e)=>{if(e.key==='Enter')btnSalaireUnlock?.click();};
+  });
+  // code à 6 chiffres : ouverture habituelle
+  const btnSalaireCode=document.getElementById('btn-salaire-code');
+  if(btnSalaireCode)btnSalaireCode.onclick=async()=>{
+    const code=document.getElementById('salaire-code')?.value||'';
+    const errEl=document.getElementById('salaire-unlock-error');
+    if(!/^\d{6}$/.test(code)){if(errEl)errEl.textContent='Entrez les 6 chiffres du code.';return;}
+    btnSalaireCode.disabled=true;btnSalaireCode.textContent='Vérification…';
+    try{
+      const r=await salaireCodeOuvrir(code);
+      S.salaireKey=r.key;
+      S.salaireFiches=r.decoded;
+      render();
+    }catch(e){
+      if(e.message==='essais'||e.message==='obsolete'||e.message==='absent'){
+        S._salaireCode=false;
+        S._salaireInfo=e.message==='essais'?'Trop de codes faux : entrez le mot de passe et choisissez un nouveau code.'
+          :e.message==='obsolete'?'Le mot de passe a changé : entrez-le de nouveau et choisissez un nouveau code.'
+          :'Aucun code défini sur cet appareil : entrez le mot de passe.';
+        render();
+        return;
+      }
+      btnSalaireCode.disabled=false;btnSalaireCode.textContent='🔓 Ouvrir';
+      const champ=document.getElementById('salaire-code');if(champ){champ.value='';champ.focus();}
+      if(errEl)errEl.textContent='Code incorrect'+(e.restants!=null?' ('+e.restants+' essai'+(e.restants>1?'s':'')+' restant'+(e.restants>1?'s':'')+').':'.');
+    }
+  };
+  const champSalaireCode=document.getElementById('salaire-code');
+  if(champSalaireCode){
+    champSalaireCode.onkeydown=(e)=>{if(e.key==='Enter')btnSalaireCode?.click();};
+    champSalaireCode.focus();
+  }
+  const lienSalaireMdp=document.getElementById('btn-salaire-mdp');
+  if(lienSalaireMdp)lienSalaireMdp.onclick=(e)=>{e.preventDefault();S._salaireMdp=true;render();};
+  const lienSalaireRetour=document.getElementById('btn-salaire-retour');
+  if(lienSalaireRetour)lienSalaireRetour.onclick=(e)=>{e.preventDefault();S._salaireMdp=false;render();};
   document.querySelectorAll('[data-salaire-year]').forEach(el=>el.onclick=()=>{S.salaireYear=parseInt(el.dataset.salaireYear);S.salaireSelected=null;render();});
   document.querySelectorAll('[data-salaire-open]').forEach(el=>el.onclick=()=>{S.salaireSelected=el.dataset.salaireOpen;render();});
   const btnAddEnfant=document.getElementById('btn-add-enfant');
