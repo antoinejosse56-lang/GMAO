@@ -265,7 +265,8 @@ def build_classification():
     factures_av = {f["storage_path"]: f for f in fetch_all("factures_a_valider", "storage_path,bien,statut,entreprise,description,date_facture,asset_id") if f.get("storage_path")}
     devis_av = {d["storage_path"]: d for d in fetch_all("devis_a_valider", "storage_path,bien,statut,entreprise,motif,date_devis,wo_id") if d.get("storage_path")}
     documents_av = {}
-    for d in fetch_all("documents_a_valider", "storage_path,apercu_pdf_path,bien,statut"):
+    famille = {f["id"]: f for f in fetch_all("famille", "id,prenom,nom")}
+    for d in fetch_all("documents_a_valider", "storage_path,apercu_pdf_path,bien,statut,fichier_nom,type,date_document,famille_id,asset_id"):
         for k in ("storage_path", "apercu_pdf_path"):
             if d.get(k):
                 documents_av[d[k]] = d
@@ -342,6 +343,7 @@ def build_classification():
         "factures_av": factures_av,
         "devis_av": devis_av,
         "documents_av": documents_av,
+        "famille": famille,
         "bien_docs_by_key": bien_docs_by_key,
         "edl_by_key": edl_by_key,
         "tenants": tenants,
@@ -463,6 +465,21 @@ def destination(bucket, path, cls):
         is_savadur = dubail_filter(bien_doc.get("bien"))
         root = NAS_SAVADUR_PATH if is_savadur else NAS_PERSO_PATH
         dest = bien_document_dest(root, bien_doc, cls["tenants"])
+    elif row and row.get("statut") == "valide" and bucket == "documents-a-valider" and not row.get("bien") and (row.get("famille_id") or row.get("asset_id")):
+        # Document classe sur une personne (Perso/Famille/<nom>/Documents) ou un
+        # vehicule/bateau (<Vehicules>/<nom>/Documents) - meme rangement et meme
+        # nom que import_documents.py (<annee>.<mois>.<type>.<nom d'origine>).
+        stem = Path(row.get("fichier_nom") or path).stem
+        nom_fichier = dest_filename(Path(path).suffix, row.get("date_document"), row.get("type"), stem, fallback="Document")
+        if row.get("famille_id"):
+            m = cls["famille"].get(row["famille_id"]) or {}
+            nom_complet = f"{m.get('prenom') or ''} {m.get('nom') or ''}".strip() or "Sans nom"
+            root = NAS_PERSO_PATH
+            dest = dest_folder(root, "Documents", equipment=nom_complet, equipment_kind="Famille") / nom_fichier
+        else:
+            asset = cls["assets"].get(row["asset_id"]) or {}
+            root = NAS_SAVADUR_PATH if cls["asset"](row["asset_id"]) else NAS_PERSO_PATH
+            dest = dest_folder(root, "Documents", equipment=asset.get("name") or "Sans nom") / nom_fichier
     elif row and row.get("statut") == "valide" and bucket in ("factures-a-valider", "devis-a-valider"):
         # Facture/devis deja validee dans le GMAO : rangee et renommee
         # lisiblement (<bien>/<Factures|Devis>/<annee.mois.Entreprise.
