@@ -940,8 +940,12 @@ function getBienDocumentSections(bienStr){
   const activeTenant=matchingTenants.find(t=>t.actif!==false);
   const prevTenant=matchingTenants.find(t=>t!==activeTenant&&t.date_sortie);
   const otherDocsCutoff=prevTenant?.date_sortie||null;
-  const otherDocs=otherDocsCutoff?otherDocsAll.filter(d=>!d.date||d.date>=otherDocsCutoff):otherDocsAll;
-  const archivedOtherDocs=otherDocsCutoff?otherDocsAll.filter(d=>!otherDocs.includes(d)):[];
+  // Document rattache a un locataire precis : reste visible tant que ce locataire
+  // est en place, passe aux archives des qu'il est parti (quelle que soit la date).
+  const otherDocs=otherDocsAll.filter(d=>d.tenant_id
+    ?matchingTenants.some(t=>t.id===d.tenant_id&&t.actif!==false)
+    :(!otherDocsCutoff||!d.date||d.date>=otherDocsCutoff));
+  const archivedOtherDocs=otherDocsAll.filter(d=>!otherDocs.includes(d));
   const activeBailDoc=tenantDocs.find(td=>td.actifTenant&&td.type.startsWith('Bail — '));
   const archivedTenantDocs=tenantDocs.filter(td=>td!==activeBailDoc);
   const archivedAll=[...archivedDiagDocs,...archivedOtherDocs,...archivedTenantDocs].sort((a,b)=>new Date(b.date||0)-new Date(a.date||0));
@@ -951,7 +955,7 @@ function getBienDocumentSections(bienStr){
 // Topologie et le mode terrain pour un rendu identique partout.
 function bienDocRowHtml(d){
   return `<div class="row">
-    <div class="fg"><div class="fgs" style="font-size:12px${d.expired?';color:var(--red)':''}">${d.type||'Document'}${d.expired?' <span class="badge bred" style="font-size:9px">À revalider</span>':''}</div><div class="fgsub">${d.date?dateLabel(d.date):''}${d.date_expiry?' · expire '+dateLabel(d.date_expiry):''}${d.notes?' · '+d.notes:''}${d.fromTenant?' · fiche locataire':''}</div></div>
+    <div class="fg"><div class="fgs" style="font-size:12px${d.expired?';color:var(--red)':''}">${d.type||'Document'}${d.expired?' <span class="badge bred" style="font-size:9px">À revalider</span>':''}</div><div class="fgsub">${d.date?dateLabel(d.date):''}${d.date_expiry?' · expire '+dateLabel(d.date_expiry):''}${d.notes?' · '+d.notes:''}${d.fromTenant?' · fiche locataire':''}${d.tenant_id?' · 👤 '+((S.tenants||[]).find(t=>t.id===d.tenant_id)?.nom||'locataire'):''}</div></div>
     ${d.document_url?`<a href="${d.document_url}" target="_blank" class="btn btn-sm">👁 Voir</a>`:''}
     ${canEdit()&&!d.fromTenant?`<button class="btn btn-d btn-sm" data-del-bien-doc="${d.id}">✕</button>`:''}
     ${canEdit()&&d.diagKey?`<button class="btn btn-d btn-sm" data-del-tenant-diag="${d.tenantId}" data-diag-key="${d.diagKey}" title="Diagnostic issu d'un ancien bail (avant la fiche du logement)">✕</button>`:''}
@@ -2504,7 +2508,43 @@ function docTypeOptionsHtml(cibleVal,sel){
 }
 function updateDocCibleType(el){
   const typeSel=document.querySelector('.doc-type[data-doc-id="'+el.dataset.docId+'"]');
-  if(typeSel)typeSel.innerHTML=docTypeOptionsHtml(el.value,'');
+  if(typeSel){typeSel.innerHTML=docTypeOptionsHtml(el.value,'');docTypeChanged(typeSel);}
+  // Local choisi -> proposer ses locataires (le locataire reste optionnel)
+  const tenSel=document.querySelector('.doc-tenant[data-doc-id="'+el.dataset.docId+'"]');
+  if(tenSel){
+    const bien=el.value.startsWith('bien:')?el.value.slice(5):'';
+    tenSel.innerHTML=tenantOptionsHtml(bien,'');
+    tenSel.style.display=bien&&tenantsOfBien(bien).length?'':'none';
+  }
+}
+// Type "Autre" : champ libre pour saisir le nom du document (il devient le
+// type enregistre, donc le libelle affiche et le nom du fichier sur le NAS).
+function docTypeChanged(el){
+  const autre=document.querySelector('.doc-autre[data-doc-id="'+el.dataset.docId+'"]');
+  if(!autre)return;
+  const isAutre=el.value==='Autre'||el.value==='autre';
+  autre.style.display=isAutre?'':'none';
+  if(!isAutre)autre.value='';
+}
+// Locataires d'un local (ou des logements de ce bien si c'est le bien entier) :
+// celui qui est encore en place d'abord, puis les precedents du plus recent au
+// plus ancien.
+function tenantsOfBien(bienStr){
+  if(!bienStr)return [];
+  const norm=normBienSep(bienStr);
+  return (S.tenants||[]).filter(t=>{
+    const l=normBienSep(t.logement);
+    return l&&(l===norm||l.startsWith(norm+' - '));
+  }).sort((a,b)=>((b.actif!==false)-(a.actif!==false))||tenantChronoKey(b).localeCompare(tenantChronoKey(a)));
+}
+function tenantOptionsHtml(bienStr,sel,placeholder){
+  const norm=normBienSep(bienStr);
+  const an=d=>d?String(d).slice(0,4):'';
+  return `<option value="">${placeholder||'— Aucun locataire (document du local) —'}</option>`+tenantsOfBien(bienStr).map(t=>{
+    const per=t.actif!==false?'en place':[an(t.date_entree),an(t.date_sortie)].filter(Boolean).join(' → ');
+    const zone=normBienSep(t.logement)!==norm?' · '+splitLogement(t.logement).zone:'';
+    return `<option value="${t.id}" ${t.id===sel?'selected':''}>${(t.nom||'Sans nom').replace(/</g,'&lt;')}${zone}${per?' ('+per+')':''}</option>`;
+  }).join('');
 }
 // Montant deja rapproche sur une facture (somme de rapprochements[], suivi
 // necessaire pour une charge mensualisee : 1 seule facture annuelle reglee
@@ -2979,8 +3019,10 @@ function renderDocumentsAValider(){
             ${fileUrl?`<br><a href="${fileUrl}" target="_blank" style="font-size:10px">📄 Ouvrir le fichier</a>`:'<br><span style="color:var(--red);font-size:10px">Fichier indisponible</span>'}
             ${d.erreur_extraction?`<div class="badge bamber" style="font-size:9px;margin-top:4px;white-space:normal" title="${d.erreur_extraction.replace(/"/g,'&quot;')}">⚠ ${d.erreur_extraction}</div>`:''}
           </td>
-          <td style="vertical-align:top"><select class="doc-cible" data-doc-id="${d.id}" onchange="updateDocCibleType(this)" style="width:190px;padding:5px 7px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px">${cibleOptsFor(cibleSel)}</select></td>
-          <td style="vertical-align:top"><select class="doc-type" data-doc-id="${d.id}" style="width:150px;padding:5px 7px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px">${docTypeOptionsHtml(cibleSel,d.type||'')}</select></td>
+          <td style="vertical-align:top"><select class="doc-cible" data-doc-id="${d.id}" onchange="updateDocCibleType(this)" style="width:190px;padding:5px 7px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px">${cibleOptsFor(cibleSel)}</select>
+            <select class="doc-tenant" data-doc-id="${d.id}" title="Locataire concerné (facultatif) — le document est alors rangé dans le dossier Locataires du local" style="width:190px;margin-top:4px;padding:5px 7px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px;${d.bien&&tenantsOfBien(d.bien).length?'':'display:none'}">${tenantOptionsHtml(d.bien||'',d.tenant_id||'')}</select></td>
+          <td style="vertical-align:top"><select class="doc-type" data-doc-id="${d.id}" onchange="docTypeChanged(this)" style="width:150px;padding:5px 7px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px">${docTypeOptionsHtml(cibleSel,d.type||'')}</select>
+            <input class="doc-autre" data-doc-id="${d.id}" placeholder="Nom du document..." style="display:none;width:150px;margin-top:4px;padding:5px 7px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px"></td>
           <td style="vertical-align:top"><input class="doc-notes" data-doc-id="${d.id}" value="${(d.notes||'').replace(/"/g,'&quot;')}" placeholder="Ex: refait suite à travaux..." style="width:160px;padding:5px 7px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px"></td>
           <td style="white-space:nowrap;vertical-align:top;padding-top:8px">
             <button class="btn btn-sm btn-p" data-doc-valider="${d.id}" title="Classer">✅</button>
@@ -4444,6 +4486,7 @@ function renderFactures(){
                 </div>
               </div>
               <button type="button" class="btn btn-sm fav-add-split" data-fav-id="${f.id}" style="font-size:10px;padding:2px 6px" title="La facture concerne plusieurs biens (montant à répartir)">+ Bien</button>
+              <select class="fav-tenant" data-fav-id="${f.id}" title="Utilisé seulement par le bouton 📄 (classer comme document) : rattache aussi le document à ce locataire" style="display:${f.bien&&tenantsOfBien(f.bien).length?'block':'none'};width:100%;margin-top:4px;padding:5px 7px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:11px">${tenantOptionsHtml(f.bien||'','','📄 Document : locataire (facultatif)')}</select>
             </td>
             <td style="vertical-align:top"><select class="fav-asset" data-fav-id="${f.id}" style="width:160px;padding:5px 7px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px">${assetOptsFor(f.asset_id||'')}</select></td>
             <td style="vertical-align:top"><select class="fav-personne" data-fav-id="${f.id}" style="width:140px;padding:5px 7px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px">${personneOptsFor(f.famille_id||'')}</select></td>
@@ -12827,6 +12870,8 @@ function bindAll(){
     const notes=(document.querySelector('.fav-desc[data-fav-id="'+id+'"]')?.value||'').trim();
     const documentUrl=favFileUrl(fav);
     const rec={bien,type,date:dateDoc||null,document_url:documentUrl,notes:notes||null};
+    const tenantId=document.querySelector('.fav-tenant[data-fav-id="'+id+'"]')?.value||'';
+    if(tenantId)rec.tenant_id=tenantId;
     const{data,error}=await sb.from('bien_documents').insert(rec).select().single();
     if(error){alert('Erreur : '+error.message);return;}
     S.bienDocuments.unshift(data);
@@ -12895,6 +12940,13 @@ function bindAll(){
       }
       rebuildChantierSelectForBien(document.querySelector('.fav-chantier[data-fav-id="'+id+'"]'),sel.value);
       updateFavWoFilter(id);
+      // Locataires proposes = ceux du premier local de la ligne (lignes de repartition ignorees)
+      const premier=document.querySelector('.fav-splits[data-fav-id="'+id+'"] .fav-split-bien');
+      const tenSel=document.querySelector('.fav-tenant[data-fav-id="'+id+'"]');
+      if(tenSel&&premier){
+        tenSel.innerHTML=tenantOptionsHtml(premier.value,'','📄 Document : locataire (facultatif)');
+        tenSel.style.display=premier.value&&tenantsOfBien(premier.value).length?'block':'none';
+      }
     };
   };
   document.querySelectorAll('.fav-split-bien').forEach(wireFavSplitBienChange);
@@ -13298,22 +13350,28 @@ function bindAll(){
     const sep=cible.indexOf(':');
     const kind=cible.slice(0,sep),targetId=cible.slice(sep+1);
     const type=document.querySelector('.doc-type[data-doc-id="'+id+'"]')?.value||'Autre';
+    // Type "Autre" : le nom saisi devient le type (libellé affiché + nom du fichier sur le NAS)
+    const autreNom=(document.querySelector('.doc-autre[data-doc-id="'+id+'"]')?.value||'').trim();
+    const nomType=(type==='Autre'||type==='autre')&&autreNom?autreNom:type;
+    const tenantId=kind==='bien'?(document.querySelector('.doc-tenant[data-doc-id="'+id+'"]')?.value||''):'';
     const dateDoc=document.querySelector('.doc-date[data-doc-id="'+id+'"]')?.value||'';
     const notes=(document.querySelector('.doc-notes[data-doc-id="'+id+'"]')?.value||'').trim();
     const previewPath=d.apercu_pdf_path||d.storage_path;
     const documentUrl=previewPath?`${SUPABASE_URL}/storage/v1/object/public/documents-a-valider/${previewPath}`:null;
-    const trackingUpdate={statut:'valide',traite_at:new Date().toISOString(),type,date_document:dateDoc||null,notes:notes||null,bien:null,asset_id:null,famille_id:null};
+    const trackingUpdate={statut:'valide',traite_at:new Date().toISOString(),type:nomType,date_document:dateDoc||null,notes:notes||null,bien:null,asset_id:null,famille_id:null};
     try{
       if(kind==='bien'){
-        const rec={bien:targetId,type,date:dateDoc||null,document_url:documentUrl,fichier_nom:d.fichier_nom,notes:notes||null};
+        const rec={bien:targetId,type:nomType,date:dateDoc||null,document_url:documentUrl,fichier_nom:d.fichier_nom,notes:notes||null};
+        if(tenantId)rec.tenant_id=tenantId;
         const{data,error}=await sb.from('bien_documents').insert(rec).select().single();
         if(error)throw error;
         S.bienDocuments.unshift(data);
         trackingUpdate.bien=targetId;
+        if(tenantId)trackingUpdate.tenant_id=tenantId;
       }else if(kind==='vehicule'){
         const asset=S.assets.find(a=>a.id===targetId);
         if(!asset)throw new Error('Véhicule introuvable');
-        const doc={id:uid(),name:notes||d.fichier_nom||type,type,date:dateDoc||null,url:documentUrl};
+        const doc={id:uid(),name:autreNom||notes||d.fichier_nom||type,type,date:dateDoc||null,url:documentUrl};
         const updatedDocs=[...(asset.documents||[]),doc];
         const{error}=await sb.from('assets').update({documents:updatedDocs}).eq('id',asset.id);
         if(error)throw error;
@@ -13322,7 +13380,7 @@ function bindAll(){
       }else if(kind==='personne'){
         const mb=S.famille.find(x=>x.id===targetId);
         if(!mb)throw new Error('Personne introuvable');
-        const doc={id:uid(),type,numero:'',date_delivrance:dateDoc||null,date_expiry:null,reminder_days:60,drive_url:documentUrl,notes:notes||null};
+        const doc={id:uid(),type:nomType,numero:'',date_delivrance:dateDoc||null,date_expiry:null,reminder_days:60,drive_url:documentUrl,notes:notes||null};
         const updatedDocs=[...(mb.documents||[]),doc];
         const{error}=await sb.from('famille').update({documents:updatedDocs}).eq('id',mb.id);
         if(error)throw error;

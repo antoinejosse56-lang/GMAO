@@ -52,6 +52,7 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 from requests.adapters import HTTPAdapter
+from requests.exceptions import HTTPError
 from requests.utils import quote
 from urllib3.util.retry import Retry
 
@@ -93,14 +94,21 @@ def log(msg):
     print(f"[backup-nas] {msg}")
 
 
-def bien_document_dest(root, doc):
+def bien_document_dest(root, doc, tenants=None):
     """'<root>/<bien>/Documents/<annee>.<mois>.<notes ou type><ext>' pour une
     ligne bien_documents (DPE, amiante, etc.) - `notes` est en general plus
-    precis que `type` (ex: "DPE" / "Etat Parasitaire") quand il est renseigne."""
+    precis que `type` (ex: "DPE" / "Etat Parasitaire") quand il est renseigne.
+    Un document rattache a un locataire (tenant_id) va dans <bien>/Locataires/
+    avec le nom du locataire a la fin : '<annee>.<mois>.<libelle>.<Locataire><ext>'."""
     bien = doc.get("bien")
     label = doc.get("notes") or doc.get("type") or "Document"
     parsed = parse_storage_url(doc.get("document_url") or "")
     ext = Path(parsed[1]).suffix if parsed else ".pdf"
+    tenant = (tenants or {}).get(doc.get("tenant_id")) if doc.get("tenant_id") else None
+    if tenant:
+        nom = sanitize_filename(tenant.get("nom")) if tenant.get("nom") else "Locataire"
+        name = ".".join([year_month(doc.get("date")), sanitize_filename(label), nom]) + ext
+        return dest_folder(root, "Locataires", bien=bien) / name
     name = ".".join([year_month(doc.get("date")), sanitize_filename(label)]) + ext
     return dest_folder(root, "Documents", bien=bien) / name
 
@@ -279,7 +287,11 @@ def build_classification():
     # bien_documents pointent encore vers factures-a-valider, herites du
     # pipeline mail avant leur reclassement manuel en diagnostic).
     bien_docs_by_key = {}
-    for d in fetch_all("bien_documents", "bien,type,date,notes,document_url"):
+    try:
+        bien_docs = fetch_all("bien_documents", "bien,type,date,notes,document_url,tenant_id")
+    except HTTPError:  # colonne tenant_id pas encore creee (add_documents_locataire.sql)
+        bien_docs = fetch_all("bien_documents", "bien,type,date,notes,document_url")
+    for d in bien_docs:
         parsed = parse_storage_url(d.get("document_url") or "")
         if parsed:
             bien_docs_by_key["/".join(parsed)] = d
@@ -438,6 +450,11 @@ def destination(bucket, path, cls):
     key = f"{bucket}/{path}"
     bien_doc = cls["bien_docs_by_key"].get(key)
     edl_row = cls["edl_by_key"].get(key)
+    if not edl_row and not bien_doc and row and row.get("statut") == "rejete":
+        # Rejete dans le GMAO (carte de visite, image de mail, doublon...) : pas
+        # de copie sur le NAS. Une copie deja faite avant le rejet n'est jamais
+        # supprimee par ce script.
+        return None, None
     if edl_row:
         is_savadur = dubail_filter(edl_row.get("bien"))
         root = NAS_SAVADUR_PATH if is_savadur else NAS_PERSO_PATH
@@ -445,7 +462,7 @@ def destination(bucket, path, cls):
     elif bien_doc:
         is_savadur = dubail_filter(bien_doc.get("bien"))
         root = NAS_SAVADUR_PATH if is_savadur else NAS_PERSO_PATH
-        dest = bien_document_dest(root, bien_doc)
+        dest = bien_document_dest(root, bien_doc, cls["tenants"])
     elif row and row.get("statut") == "valide" and bucket in ("factures-a-valider", "devis-a-valider"):
         # Facture/devis deja validee dans le GMAO : rangee et renommee
         # lisiblement (<bien>/<Factures|Devis>/<annee.mois.Entreprise.
@@ -594,12 +611,15 @@ def backup_bucket(bucket, cls):
     log(f"Listage de {bucket}...")
     paths = list_all_objects(bucket)
     log(f"  {len(paths)} fichier(s) trouve(s) dans {bucket}.")
-    verifies = copies = 0
+    verifies = copies = ignores = 0
     manquants = []
     for path in paths:
         cle = f"{bucket}/{path}"
         try:
             root, dest = destination(bucket, path, cls)
+            if root is None:
+                ignores += 1
+                continue
             dest = chemin_court(dest, root, cle)
             taille, md5 = attendu(bucket, path)
             present = deja_copie(dest, taille, md5)
@@ -626,7 +646,7 @@ def backup_bucket(bucket, cls):
             manquants.append(cle)
             log(f"  ERREUR {cle} : {e}")
     log(f"  {bucket} : {verifies}/{len(paths)} verifie(s) a l'identique, dont {copies} nouvelle(s) copie(s), "
-        f"{len(manquants)} manquant(s).")
+        f"{len(manquants)} manquant(s), {ignores} rejete(s) volontairement non copie(s).")
     return verifies, copies, manquants
 
 

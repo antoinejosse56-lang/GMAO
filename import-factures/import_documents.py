@@ -34,7 +34,7 @@ import requests
 from dotenv import load_dotenv
 
 from import_factures import LazyWordConverter, parse_filename_date, slugify_path
-from nas_naming import dest_folder, dest_filename, is_savadur_for, unique_dest_path
+from nas_naming import dest_folder, dest_filename, is_savadur_for, sanitize_filename, unique_dest_path
 
 load_dotenv()
 
@@ -80,18 +80,21 @@ def connect_nas_share(unc_path):
         log(f"  ATTENTION connexion NAS ({unc_path}) : {result.stdout.strip()} {result.stderr.strip()}")
 
 
-def fetch_known_rows() -> dict:
-    """Pagine par lots de 1000 (meme plafond Supabase que dans import_factures)."""
+def fetch_known_rows(colonnes="chemin_relatif,statut,bien,asset_id,famille_id,type,date_document,tenant_id") -> dict:
+    """Pagine par lots de 1000 (meme plafond Supabase que dans import_factures).
+    Repli sans tenant_id si la colonne n'existe pas encore (add_documents_locataire.sql)."""
     known = {}
     offset = 0
     page_size = 1000
     while True:
         resp = requests.get(
             f"{SUPABASE_URL}/rest/v1/{TABLE}",
-            params={"select": "chemin_relatif,statut,bien,asset_id,famille_id,type,date_document"},
+            params={"select": colonnes},
             headers={**HEADERS, "Range-Unit": "items", "Range": f"{offset}-{offset+page_size-1}"},
             timeout=30,
         )
+        if resp.status_code == 400 and "tenant_id" in colonnes:
+            return fetch_known_rows(colonnes.replace(",tenant_id", ""))
         resp.raise_for_status()
         page = resp.json()
         for row in page:
@@ -134,6 +137,14 @@ def fetch_assets() -> dict:
     a = requests.get(f"{SUPABASE_URL}/rest/v1/assets", params={"select": "id,name,compte", "limit": 1000}, headers=HEADERS, timeout=30)
     a.raise_for_status()
     return {x["id"]: x for x in a.json()}
+
+
+def fetch_tenants() -> dict:
+    """Locataires (nom) - un document classe sur un local ET un locataire est
+    range dans <bien>/Locataires/ avec le nom du locataire."""
+    t = requests.get(f"{SUPABASE_URL}/rest/v1/tenants", params={"select": "id,nom", "limit": 2000}, headers=HEADERS, timeout=30)
+    t.raise_for_status()
+    return {x["id"]: x for x in t.json()}
 
 
 def fetch_famille() -> dict:
@@ -241,11 +252,13 @@ def process_file(path: Path, chemin_relatif: str, word_converter: LazyWordConver
     log(f"  -> importe, en attente de classification (bien + type) dans le GMAO")
 
 
-def archive_validated_files(watch_path: Path, known_rows: dict, assets: dict, famille: dict):
+def archive_validated_files(watch_path: Path, known_rows: dict, assets: dict, famille: dict, tenants: dict = None):
     """Deplace vers le NAS les fichiers dont le document correspondant a ete
     classe dans le GMAO (statut == 'valide' sur documents_a_valider). 3 cibles
     possibles, exactement une renseignee par ligne (bien / asset_id / famille_id) :
-    - bien -> <NAS_SAVADUR_PATH ou NAS_PERSO_PATH>/<bien>/Documents/...
+    - bien -> <NAS_SAVADUR_PATH ou NAS_PERSO_PATH>/<bien>/Documents/... ;
+      si un locataire est aussi renseigne (tenant_id) : <bien>/Locataires/
+      avec le nom du locataire a la fin du nom de fichier
     - asset_id (vehicule/bateau) -> .../Véhicules/<nom>/Documents/... (compte
       SAVADUR/Perso de l'equipement, cf. assets.compte / is_savadur_for)
     - famille_id -> toujours cote Perso, .../Famille/<prenom nom>/Documents/...
@@ -265,7 +278,8 @@ def archive_validated_files(watch_path: Path, known_rows: dict, assets: dict, fa
         famille_id = info.get("famille_id")
         if bien:
             root = NAS_SAVADUR_PATH if is_savadur_for(bien) else NAS_PERSO_PATH
-            dest_dir = dest_folder(root, "Documents", bien=bien)
+            tenant = (tenants or {}).get(info.get("tenant_id")) if info.get("tenant_id") else None
+            dest_dir = dest_folder(root, "Locataires" if tenant else "Documents", bien=bien)
         elif asset_id and assets.get(asset_id):
             asset = assets[asset_id]
             root = NAS_SAVADUR_PATH if is_savadur_for(None, asset_id, assets) else NAS_PERSO_PATH
@@ -277,6 +291,9 @@ def archive_validated_files(watch_path: Path, known_rows: dict, assets: dict, fa
         else:
             continue
         new_name = dest_filename(p.suffix, info.get("date_document"), info.get("type"), p.stem, fallback="Document")
+        if bien and tenant:
+            nom_loc = sanitize_filename(tenant.get("nom")) if tenant.get("nom") else "Locataire"
+            new_name = f"{Path(new_name).stem}.{nom_loc}{p.suffix}"
         dest_dir.mkdir(parents=True, exist_ok=True)
         dest = unique_dest_path(dest_dir, new_name)
         try:
@@ -332,7 +349,7 @@ def main():
     if NAS_SAVADUR_PATH and NAS_PERSO_PATH:
         assets = fetch_assets()
         famille = fetch_famille()
-        archive_validated_files(watch_path, known_rows, assets, famille)
+        archive_validated_files(watch_path, known_rows, assets, famille, fetch_tenants())
 
 
 if __name__ == "__main__":
