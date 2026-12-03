@@ -52,8 +52,10 @@ load_dotenv()
 
 WATCH_DIR = os.environ.get("WATCH_DIR", "")
 DEVIS_WATCH_DIR = os.environ.get("DEVIS_WATCH_DIR", "")
-# Optionnel : copie de chaque FACTURE recue (pas des devis) dans ce dossier, qui sert uniquement a alimenter
-# Dext a la main et n'a aucun lien avec GMAO (le NAS y depose la meme piece jointe que dans WATCH_DIR).
+# Dossier unique "A mettre dans Dext" : si renseigne, chaque FACTURE recue (pas les devis) est deposee UNIQUEMENT
+# ici, dans un sous-dossier par boite mail d'origine (<DEXT_COPY_DIR>/<boite>/, voir boite_dossier). import_factures.py
+# surveille ce dossier, enregistre chaque fichier dans GMAO puis le renomme "[GMAO OK] ..." : Antoine ne supprime
+# un fichier (apres l'avoir mis dans Dext) que s'il porte ce prefixe. Vide = ancien fonctionnement (WATCH_DIR).
 DEXT_COPY_DIR = os.environ.get("DEXT_COPY_DIR", "")
 GMAIL_LABEL = os.environ.get("GMAIL_LABEL", "A importer")
 ALLOWED_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".doc", ".docx", ".odt"}
@@ -84,6 +86,19 @@ def connect_nas_share(unc_path):
         log(f"  ATTENTION connexion NAS ({unc_path}) : {result.stdout.strip()} {result.stderr.strip()}")
 
 
+# Nom du sous-dossier de "A mettre dans Dext" par boite (choix d'Antoine, 03/12/2026) ; une boite absente de cette
+# liste prend la partie locale de son adresse. GMAIL_FOLDER_<i> dans .env l'emporte sur tout.
+DOSSIERS_BOITES = {"savadur56@gmail.com": "Savadur", "antoinejosse56@gmail.com": "Perso"}
+
+
+def boite_dossier(user: str, i: int) -> str:
+    """Nom du sous-dossier de "A mettre dans Dext" pour une boite : GMAIL_FOLDER_<i> si defini dans .env, sinon
+    DOSSIERS_BOITES, sinon la partie locale de l'adresse. Caracteres interdits retires."""
+    nom = os.environ.get(f"GMAIL_FOLDER_{i}") or DOSSIERS_BOITES.get(user.lower()) or user.split("@")[0]
+    nom = re.sub(r'[\\/:*?"<>|]+', "_", nom).strip(" .")
+    return nom or f"boite{i}"
+
+
 def load_accounts():
     accounts = []
     i = 1
@@ -92,7 +107,7 @@ def load_accounts():
         pwd = os.environ.get(f"GMAIL_APP_PASSWORD_{i}")
         if not user or not pwd:
             break
-        accounts.append((user, pwd))
+        accounts.append((user, pwd, boite_dossier(user, i)))
         i += 1
     return accounts
 
@@ -156,7 +171,7 @@ def unique_dest(folder: Path, filename: str) -> Path:
     return folder / f"{stem}_{n}{ext}"
 
 
-def process_account(user: str, password: str, seen: set) -> int:
+def process_account(user: str, password: str, seen: set, boite: str = "") -> int:
     log(f"Connexion a {user}...")
     mail = imaplib.IMAP4_SSL(IMAP_HOST)
     try:
@@ -237,11 +252,22 @@ def process_account(user: str, password: str, seen: set) -> int:
                 continue
             if "devis" in filename.lower():
                 is_devis = True
-            target_dir = DEVIS_WATCH_DIR if is_devis else WATCH_DIR
+            if is_devis:
+                target_dir = DEVIS_WATCH_DIR
+            elif DEXT_COPY_DIR:
+                target_dir = str(Path(DEXT_COPY_DIR) / boite) if boite else DEXT_COPY_DIR
+            else:
+                target_dir = WATCH_DIR
             if not target_dir:
                 log(f"  ATTENTION : dossier cible non configure (devis={is_devis}), piece jointe ignoree : {filename}")
                 continue
             folder = Path(target_dir)
+            if not is_devis and DEXT_COPY_DIR:
+                try:
+                    folder.mkdir(parents=True, exist_ok=True)
+                except OSError as e:
+                    log(f"  ERREUR creation du dossier {folder} : {e}")
+                    continue
             if not folder.is_dir():
                 log(f"  ERREUR dossier introuvable : {folder}")
                 continue
@@ -252,14 +278,7 @@ def process_account(user: str, password: str, seen: set) -> int:
             if not payload:
                 continue
             dest.write_bytes(payload)
-            log(f"  -> {dest.name} ({'devis' if is_devis else 'facture'})")
-            if DEXT_COPY_DIR and not is_devis:
-                try:
-                    dext_dir = Path(DEXT_COPY_DIR)
-                    dext_dir.mkdir(parents=True, exist_ok=True)
-                    unique_dest(dext_dir, new_name).write_bytes(payload)
-                except OSError as e:
-                    log(f"  ATTENTION : copie pour Dext impossible ({e})")
+            log(f"  -> {dest.parent.name}/{dest.name} ({'devis' if is_devis else 'facture'})")
             saved_any = True
             imported += 1
 
@@ -288,16 +307,16 @@ def main():
     accounts = load_accounts()
     if not accounts:
         sys.exit("Aucun compte configure - remplir GMAIL_ACCOUNT_1 / GMAIL_APP_PASSWORD_1 dans .env")
-    if not WATCH_DIR and not DEVIS_WATCH_DIR:
-        sys.exit("WATCH_DIR et DEVIS_WATCH_DIR manquants dans .env")
+    if not WATCH_DIR and not DEVIS_WATCH_DIR and not DEXT_COPY_DIR:
+        sys.exit("WATCH_DIR, DEXT_COPY_DIR et DEVIS_WATCH_DIR manquants dans .env")
 
     connect_nas_share(NAS_SAVADUR_PATH)
     connect_nas_share(NAS_PERSO_PATH)
 
     seen = load_seen()
     total = 0
-    for user, password in accounts:
-        total += process_account(user, password, seen)
+    for user, password, boite in accounts:
+        total += process_account(user, password, seen, boite)
     save_seen(seen)
     log(f"Termine. {total} piece(s) jointe(s) importee(s).")
 

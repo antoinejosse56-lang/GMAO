@@ -63,6 +63,9 @@ load_dotenv()
 SUPABASE_URL = os.environ.get("SUPABASE_URL", "").rstrip("/")
 SERVICE_KEY = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
 WATCH_DIR = os.environ.get("WATCH_DIR", "")
+# Dossier "A mettre dans Dext" (mails : un sous-dossier par boite, voir import_mailbox.py). Surveille EN PLUS de
+# WATCH_DIR pour que l'import marche meme si le .env du NAS n'a pas ete mis a jour.
+DEXT_COPY_DIR = os.environ.get("DEXT_COPY_DIR", "")
 # Racines NAS (2 partages reseau distincts, voir backup_to_nas.py) : une fois
 # une facture validee dans le GMAO, le fichier est copie du dossier de transit
 # vers <NAS_SAVADUR_PATH ou NAS_PERSO_PATH>/Factures/<bien>/<zone>/<motif>/
@@ -78,6 +81,10 @@ NAS_PASSWORD = os.environ.get("NAS_PASSWORD", "")
 # Dext, donc on ne doit jamais en retirer un fichier tout seul : l'utilisateur
 # doit pouvoir le mettre dans Dext puis le supprimer lui-meme en toute
 # confiance, en sachant grace a ce prefixe qu'il est deja bien enregistre.
+# Depuis le 03/12/2026 le prefixe est pose DES L'IMPORT (fichier envoye dans
+# Supabase Storage + ligne creee dans factures_a_valider), pas a la validation :
+# "[GMAO OK]" = la piece est en securite dans GMAO, on peut la supprimer apres
+# l'avoir mise dans Dext. Un fichier sans prefixe n'est PAS (encore) dans GMAO.
 PROCESSED_MARKER = "[GMAO OK] "
 
 
@@ -230,7 +237,7 @@ def fetch_known_rows() -> dict:
     while True:
         resp = requests.get(
             f"{SUPABASE_URL}/rest/v1/{TABLE}",
-            params={"select": "chemin_relatif,statut,bien,motif,entreprise,description,date_facture,asset_id"},
+            params={"select": "chemin_relatif,statut,bien,motif,entreprise,description,date_facture,asset_id,storage_path"},
             headers={**HEADERS, "Range-Unit": "items", "Range": f"{offset}-{offset+page_size-1}"},
             timeout=30,
         )
@@ -278,6 +285,35 @@ def fetch_equipment_maps():
     w = requests.get(f"{SUPABASE_URL}/rest/v1/work_orders", params={"select": "id,asset_id", "limit": 1000}, headers=HEADERS, timeout=30)
     w.raise_for_status()
     return {x["id"]: x for x in a.json()}, {x["id"]: x for x in w.json()}
+
+
+def list_candidates(watch_path: Path):
+    """Fichiers a traiter dans un dossier surveille : ceux de la racine (depot manuel, ancien fonctionnement) et ceux
+    des sous-dossiers directs (un par boite mail). Renvoie [(chemin, chemin_relatif)] ; chemin_relatif = nom du fichier
+    a la racine, "<boite>/<nom>" dans un sous-dossier. Ignore les fichiers deja prefixes [GMAO OK] et les dossiers
+    techniques (_xxx, .xxx, #recycle)."""
+    out = []
+    for p in sorted(watch_path.iterdir()):
+        if p.is_file():
+            out.append((p, p.name))
+        elif p.is_dir() and not p.name.startswith(("_", ".", "#", "@")):
+            for q in sorted(p.iterdir()):
+                if q.is_file():
+                    out.append((q, f"{p.name}/{q.name}"))
+    return [
+        (p, rel) for p, rel in out
+        if p.suffix.lower() in ALLOWED_EXTENSIONS and not p.name.startswith(PROCESSED_MARKER)
+    ]
+
+
+def mark_processed(p: Path) -> bool:
+    """Prefixe [GMAO OK] sur place (jamais de suppression ni de deplacement)."""
+    try:
+        p.rename(p.with_name(PROCESSED_MARKER + p.name))
+        return True
+    except OSError as e:
+        log(f"  ATTENTION : impossible de marquer {p.name} [GMAO OK] : {e}")
+        return False
 
 
 def archive_validated_files(watch_path: Path, known_rows: dict, assets: dict, work_orders: dict):
@@ -571,7 +607,8 @@ def generate_pdf_preview(path: Path, storage_path: str, word_converter: "LazyWor
     return pdf_storage_path
 
 
-def process_file(path: Path, chemin_relatif: str, word_converter: "LazyWordConverter" = None, known_hashes: set = None):
+def process_file(path: Path, chemin_relatif: str, word_converter: "LazyWordConverter" = None, known_hashes: set = None) -> bool:
+    """Renvoie True si la piece est en securite dans GMAO (fichier envoye dans Storage ET ligne creee)."""
     log(f"Nouveau fichier : {chemin_relatif}")
     ext = path.suffix.lower()
     content_type = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
@@ -597,7 +634,7 @@ def process_file(path: Path, chemin_relatif: str, word_converter: "LazyWordConve
     except OSError as e:
         row["erreur_extraction"] = f"Fichier illisible sur le disque : {e}"
         insert_row(row)
-        return
+        return False
 
     content_hash = hashlib.sha256(content).hexdigest()
     row["content_hash"] = content_hash
@@ -618,7 +655,7 @@ def process_file(path: Path, chemin_relatif: str, word_converter: "LazyWordConve
             row["erreur_extraction"] += f" (upload echoue : {e})"
         insert_row(row)
         log(f"  -> doublon detecte, rejete automatiquement (hash {content_hash[:8]}...)")
-        return
+        return bool(row["storage_path"])
 
     try:
         upload_to_storage(storage_path, content, content_type)
@@ -626,7 +663,7 @@ def process_file(path: Path, chemin_relatif: str, word_converter: "LazyWordConve
     except Exception as e:
         row["erreur_extraction"] = f"Echec upload vers Supabase Storage : {e}"
         insert_row(row)
-        return
+        return False
 
     if ext == ".pdf":
         try:
@@ -677,6 +714,7 @@ def process_file(path: Path, chemin_relatif: str, word_converter: "LazyWordConve
 
     insert_row(row)
     log(f"  -> importee (entreprise={row['entreprise']!r}, montant_ttc={row['montant_ttc']!r}, date_facture={row['date_facture']!r})")
+    return True
 
 
 def inspect_file(filename: str):
@@ -733,33 +771,45 @@ def main():
     watch_path = Path(source_dir)
     if not watch_path.is_dir():
         sys.exit(f"Dossier introuvable ou inaccessible : {source_dir}")
+    # dossiers surveilles : WATCH_DIR (ou --source-dir) + "A mettre dans Dext" s'il est different
+    dossiers = [watch_path]
+    if len(sys.argv) < 3 and DEXT_COPY_DIR:
+        dext_path = Path(DEXT_COPY_DIR)
+        if dext_path.is_dir() and dext_path.resolve() != watch_path.resolve():
+            dossiers.append(dext_path)
 
     known_rows = fetch_known_rows()
     known_hashes = fetch_known_hashes()
     log(f"{len(known_rows)} fichier(s) deja connu(s) en base ({len(known_hashes)} empreinte(s) de contenu).")
 
-    candidates = [
-        p for p in sorted(watch_path.iterdir())
-        if p.is_file() and p.suffix.lower() in ALLOWED_EXTENSIONS and not p.name.startswith(PROCESSED_MARKER)
-    ]
-    log(f"{len(candidates)} fichier(s) eligible(s) trouve(s) dans {source_dir}")
+    candidates = []
+    for d in dossiers:
+        found = list_candidates(d)
+        log(f"{len(found)} fichier(s) eligible(s) trouve(s) dans {d}")
+        candidates.extend(found)
 
     word_converter = LazyWordConverter()
     nouveaux = 0
+    marques = 0
     try:
-        for p in candidates:
-            chemin_relatif = p.name  # dossier scanne a plat (pas de sous-dossiers)
-            if chemin_relatif in known_rows:
+        for p, chemin_relatif in candidates:
+            # deja en base (meme chemin, ou meme nom pour un fichier range dans un sous-dossier : ancien depot) :
+            # la piece est dans GMAO, on la marque pour que l'utilisateur sache qu'il peut la supprimer
+            connu = known_rows.get(chemin_relatif) or known_rows.get(p.name)
+            if connu:
+                if connu.get("storage_path") and mark_processed(p):
+                    marques += 1
                 continue
             nouveaux += 1
             try:
-                process_file(p, chemin_relatif, word_converter, known_hashes)
+                if process_file(p, chemin_relatif, word_converter, known_hashes) and mark_processed(p):
+                    marques += 1
             except Exception as e:
                 log(f"  ERREUR inattendue sur {p.name} : {e}")
     finally:
         word_converter.close()
 
-    log(f"Termine. {nouveaux} nouveau(x) fichier(s) traite(s).")
+    log(f"Termine. {nouveaux} nouveau(x) fichier(s) traite(s), {marques} fichier(s) marque(s) {PROCESSED_MARKER.strip()}.")
 
     if NAS_SAVADUR_PATH and NAS_PERSO_PATH:
         assets, work_orders = fetch_equipment_maps()
