@@ -5741,13 +5741,87 @@ function renderSalaireTab(tabBar){
       +'</div>';
   }).join('')||'<div style="padding:16px;text-align:center;color:var(--text2);font-size:12px">Aucune fiche pour '+year+'.</div>';
 
-  return tabBar+yearBar+
+  const histo=allFiches.find(f=>f.type==='historique');
+
+  return tabBar+(histo?renderSalaireHistorique(histo.data,fmtE):'')+yearBar+
     '<div style="display:grid;grid-template-columns:240px 1fr;gap:14px;align-items:start">'
       +'<div class="card" style="padding:6px">'+listHtml+'</div>'
       +'<div>'+(sel?renderSalaireDetail(sel.data,fmtE):'<div class="card" style="padding:30px;text-align:center;color:var(--text2)">Sélectionne une fiche à gauche.</div>')
         +(recup?renderCompteRecupCard(recup.data,fmtE):'')
       +'</div>'
     +'</div>';
+}
+
+// Évolution des rémunérations d'une année sur l'autre (ligne chiffrée type
+// 'historique' : cumul annuel imprimé sur les fiches de décembre). Graphique SVG
+// brut / net imposable + tableau des composantes. Rien n'est calculé ici à
+// partir des bulletins : les montants viennent de la ligne chiffrée.
+function renderSalaireHistorique(d,fmtE){
+  if(!d||!Array.isArray(d.annees)||!d.annees.length)return '';
+  const fmtK=n=>new Intl.NumberFormat('fr-FR',{maximumFractionDigits:0}).format(n)+' €';
+  const fmtPct=n=>(n>0?'+':'')+n.toFixed(1).replace('.',',')+' %';
+  const manq=d.manquantes||[];
+  // colonnes : années disponibles + année(s) manquante(s) intercalée(s)
+  const cols=d.annees.map(a=>({annee:a.annee,a})).concat(manq.map(m=>({annee:m,a:null})))
+    .sort((x,y)=>x.annee.localeCompare(y.annee));
+  const W=600,H=250,x0=46,y0=205,yTop=34,slot=(W-x0-10)/cols.length,bw=Math.min(34,slot/2-6);
+  const max=Math.max(...d.annees.map(a=>Math.max(a.brut||0,a.net_imposable||0)),1);
+  const top=Math.ceil(max/25000)*25000;
+  const yOf=v=>y0-(v/top)*(y0-yTop);
+  let svg='<svg viewBox="0 0 '+W+' '+H+'" style="width:100%;height:auto;display:block" role="img" aria-label="Évolution du brut et du net imposable par année">';
+  for(let g=0;g<=top;g+=25000){
+    svg+='<line x1="'+x0+'" x2="'+(W-6)+'" y1="'+yOf(g)+'" y2="'+yOf(g)+'" stroke="var(--border)" stroke-width="0.5"/>'
+      +'<text x="'+(x0-6)+'" y="'+(yOf(g)+3)+'" text-anchor="end" font-size="9" fill="var(--text2)">'+(g/1000)+' k</text>';
+  }
+  cols.forEach((c,i)=>{
+    const cx=x0+slot*i+slot/2;
+    if(!c.a){
+      svg+='<text x="'+cx+'" y="'+(y0-40)+'" text-anchor="middle" font-size="9" fill="var(--text3)">fiche</text>'
+        +'<text x="'+cx+'" y="'+(y0-29)+'" text-anchor="middle" font-size="9" fill="var(--text3)">manquante</text>';
+    }else{
+      const op=c.a.partiel?0.55:1;
+      const hb=y0-yOf(c.a.brut),hn=y0-yOf(c.a.net_imposable);
+      svg+='<rect x="'+(cx-bw-1)+'" y="'+yOf(c.a.brut)+'" width="'+bw+'" height="'+hb+'" rx="2" fill="var(--blue)" opacity="'+op+'"/>'
+        +'<rect x="'+(cx+1)+'" y="'+yOf(c.a.net_imposable)+'" width="'+bw+'" height="'+hn+'" rx="2" fill="var(--green)" opacity="'+op+'"/>'
+        +'<text x="'+(cx-bw/2-1)+'" y="'+(yOf(c.a.brut)-4)+'" text-anchor="middle" font-size="9" font-weight="600" fill="var(--text)">'+Math.round(c.a.brut/1000)+' k</text>'
+        +'<text x="'+(cx+bw/2+1)+'" y="'+(yOf(c.a.net_imposable)-4)+'" text-anchor="middle" font-size="9" fill="var(--text2)">'+Math.round(c.a.net_imposable/1000)+' k</text>';
+    }
+    svg+='<text x="'+cx+'" y="'+(y0+15)+'" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text)">'+c.annee+'</text>';
+    if(c.a&&c.a.partiel)svg+='<text x="'+cx+'" y="'+(y0+27)+'" text-anchor="middle" font-size="9" fill="var(--text2)">'+(c.a.mois||'')+' mois</text>';
+  });
+  svg+='</svg>';
+  // évolution du brut entre années consécutives disponibles (2026 partiel : exclu)
+  const compl=d.annees.filter(a=>!a.partiel);
+  const evo=[];
+  for(let i=1;i<compl.length;i++){
+    const p=compl[i-1],c=compl[i];
+    evo.push('<span style="white-space:nowrap">'+p.annee+' → '+c.annee+' : <b style="color:'+(c.brut>=p.brut?'var(--green)':'var(--red)')+'">'+fmtPct((c.brut/p.brut-1)*100)+'</b></span>');
+  }
+  const first=compl[0],last=compl[compl.length-1];
+  const evoTot=compl.length>1?'<div style="font-size:12px;margin-top:6px">Brut annuel '+first.annee+' → '+last.annee+' : <b>'+fmtPct((last.brut/first.brut-1)*100)+'</b> ('+fmtK(first.brut)+' → '+fmtK(last.brut)+')</div>':'';
+  const yrs=[...new Set(d.annees.map(a=>a.annee))].sort();
+  const comp=(d.composantes||[]).map(c=>{
+    const vals=yrs.map(y=>c.valeurs&&c.valeurs[y]!=null?c.valeurs[y]:null);
+    const nn=vals.filter(v=>v!=null);
+    const dec=c.decimales!=null?c.decimales:2;
+    const fmtV=v=>v==null?'—':new Intl.NumberFormat('fr-FR',{minimumFractionDigits:dec,maximumFractionDigits:dec}).format(v);
+    const tot=nn.length>1&&nn[0]>0?fmtPct((nn[nn.length-1]/nn[0]-1)*100):'—';
+    return '<tr><td style="font-size:11px">'+c.libelle+'</td>'
+      +vals.map(v=>'<td style="font-size:11px;text-align:right;white-space:nowrap">'+fmtV(v)+'</td>').join('')
+      +'<td style="font-size:11px;text-align:right;font-weight:600;white-space:nowrap">'+tot+'</td></tr>';
+  }).join('');
+  return '<div class="card" style="margin-bottom:14px">'
+    +'<div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:6px">'
+      +'<div style="font-size:12px;font-weight:600;color:var(--text2)">📈 Évolution des rémunérations</div>'
+      +'<div style="font-size:11px;color:var(--text2)"><span style="color:var(--blue)">■</span> Brut annuel &nbsp; <span style="color:var(--green)">■</span> Net imposable</div>'
+    +'</div>'
+    +svg
+    +'<div style="display:flex;gap:14px;flex-wrap:wrap;font-size:12px;margin-top:6px">'+evo.join('')+'</div>'+evoTot
+    +'<div style="overflow-x:auto;margin-top:12px"><table><thead><tr><th style="font-size:10px">Composante</th>'
+      +yrs.map(y=>'<th style="font-size:10px;text-align:right">'+y+'</th>').join('')
+      +'<th style="font-size:10px;text-align:right" title="De la première à la dernière valeur connue">Évolution totale</th></tr></thead><tbody>'+comp+'</tbody></table></div>'
+    +(d.note?'<div style="font-size:10px;color:var(--text3);margin-top:8px">'+d.note+'</div>':'')
+  +'</div>';
 }
 
 function renderSalaireLigneRows(lignes,fmtE){
