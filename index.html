@@ -4446,10 +4446,32 @@ function renderFactures(){
   const bienVehOpts=[{v:'',l:'— Tous les biens / véhicules —'}]
     .concat(S.topology.properties.map(p=>({v:'bien:'+p.name,l:'🏠 '+p.name})))
     .concat(S.assets.filter(a=>a.category==='Véhicule'||a.category==='Bateau').map(a=>({v:'asset:'+a.id,l:'🚗 '+a.name})));
-  const bienVehBar=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
-    <select id="fact-bien-filter" style="padding:6px 10px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px;min-width:220px">
+  // Filtre "Fournisseur" : liste des fournisseurs de l'onglet/annee en cours
+  // (regroupes sans tenir compte de la casse ni des espaces), avec le nombre
+  // de factures ; garde le fournisseur choisi meme s'il disparait de la liste.
+  const fournKey=f=>(f.fournisseur||'').trim().toLowerCase();
+  const fournMap=new Map();
+  S.factures.forEach(f=>{
+    if(S.factYear&&f.date&&!f.date.startsWith(String(S.factYear)))return;
+    if(fTab==='savadur'&&f.compte!=='savadur')return;
+    if(fTab==='perso'&&f.compte!=='perso')return;
+    const k=fournKey(f);
+    if(!k)return;
+    const cur=fournMap.get(k)||{label:f.fournisseur.trim(),n:0};
+    cur.n++;fournMap.set(k,cur);
+  });
+  if(S.factFournisseurFilter&&!fournMap.has(S.factFournisseurFilter))fournMap.set(S.factFournisseurFilter,{label:S.factFournisseurFilter,n:0});
+  const fournOpts=[{v:'',l:'— Tous les fournisseurs —'}]
+    .concat([...fournMap.entries()].sort((a,b)=>a[1].label.localeCompare(b[1].label,'fr')).map(([k,o])=>({v:k,l:`${o.label} (${o.n})`})));
+  const selStyle='padding:6px 10px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px';
+  const bienVehBar=`<div style="display:flex;align-items:center;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+    <select id="fact-bien-filter" style="${selStyle};min-width:220px">
       ${bienVehOpts.map(o=>`<option value="${o.v}" ${(S.factBienFilter||'')===o.v?'selected':''}>${o.l}</option>`).join('')}
     </select>
+    <select id="fact-fournisseur-filter" style="${selStyle};min-width:220px">
+      ${fournOpts.map(o=>`<option value="${o.v.replace(/"/g,'&quot;')}" ${(S.factFournisseurFilter||'')===o.v?'selected':''}>${o.l.replace(/</g,'&lt;')}</option>`).join('')}
+    </select>
+    ${S.factFournisseurFilter?`<button class="btn btn-sm" id="fact-fournisseur-reset">✕ Effacer le filtre</button>`:''}
   </div>`;
 
   const yearBar = `<div style="display:flex;gap:6px;margin-bottom:12px;align-items:center;flex-wrap:wrap">
@@ -4466,6 +4488,7 @@ function renderFactures(){
     if(S.factYear&&f.date&&!f.date.startsWith(String(S.factYear)))return false;
     if(fTab==='savadur'&&f.compte!=='savadur')return false;
     if(fTab==='perso'&&f.compte!=='perso')return false;
+    if(S.factFournisseurFilter&&fournKey(f)!==S.factFournisseurFilter)return false;
     if(S.factBienFilter){
       const isAssetFilter=S.factBienFilter.startsWith('asset:');
       const val=S.factBienFilter.slice(S.factBienFilter.indexOf(':')+1);
@@ -12846,6 +12869,8 @@ function bindAll(){
   document.querySelectorAll('[data-fact-year]').forEach(el=>el.onclick=()=>{S.factYear=parseInt(el.dataset.factYear)||0;render();});
   document.querySelectorAll('[data-releve-year]').forEach(el=>el.onclick=()=>{S.releveBancaireYear=el.dataset.releveYear;render();});
   if(q('fact-bien-filter'))q('fact-bien-filter').onchange=e=>{S.factBienFilter=e.target.value;render();};
+  if(q('fact-fournisseur-filter'))q('fact-fournisseur-filter').onchange=e=>{S.factFournisseurFilter=e.target.value;render();};
+  if(q('fact-fournisseur-reset'))q('fact-fournisseur-reset').onclick=()=>{S.factFournisseurFilter='';render();};
   // Facture d'eau en cours de validation : comparaison live conso facturee vs releves locataires
   (function(){
     function refreshEauEcart(id){
