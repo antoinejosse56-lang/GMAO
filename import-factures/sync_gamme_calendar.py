@@ -12,8 +12,8 @@ Pour chaque BT ouvert issu d'une gamme :
 - un evenement recurrent quotidien (09h30, des la date d'echeance) est cree /
   maintenu dans l'agenda Google dedie de chaque destinataire ("GMAO - <nom>",
   partage automatiquement avec la personne a sa premiere creation) ;
-- un email est envoye aux destinataires, une seule fois a la creation
-  (memorise via work_orders.gcal_event_ids) ;
+- aucun email : le rappel passe uniquement par la notification de l'appli
+  Google Agenda du telephone (popup a l'heure de l'evenement) ;
 - quand le BT passe a 'done', la serie d'evenements est supprimee de tous les
   agendas (au prochain passage horaire).
 
@@ -52,7 +52,7 @@ OWNER_EMAIL = "antoinejosse56@gmail.com"
 # Domaines d'e-mail internes a l'appli (identifiants de connexion, pas de
 # vraie boite mail) - jamais de creation/partage d'agenda pour ceux-la.
 FAKE_EMAIL_DOMAINS = {"gmao.fr"}
-# Destinataires des rappels de BT (agenda dedie + email a la creation).
+# Destinataires des rappels de BT (agenda dedie, notification telephone uniquement).
 REMINDER_EMAILS = {"antoinejosse56@gmail.com", "pmuseux@gmail.com"}
 REMINDER_HOUR, REMINDER_MIN = 9, 30
 
@@ -266,10 +266,6 @@ def main():
         if updated_ids != existing_ids:
             patch_row("work_orders", wo["id"], {"gcal_event_ids": updated_ids})
             log(f"{'Cree' if is_new else 'Mis a jour'} : {wo['title']} -> {len(updated_ids)} agenda(s)")
-
-        if is_new:
-            for user in target_users:
-                send_alert_email(brevo_key, user["email"], user["name"], wo, asset_name)
 
     log("Termine.")
 
