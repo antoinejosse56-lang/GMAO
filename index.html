@@ -1161,6 +1161,86 @@ function resolveMtAssignee(mt){
 }
 
 // ============================================================
+// GAMME = BT RECURRENT
+// Une gamme est un bon de travaux qui se renouvelle a chaque validation :
+//  - elle a toujours un BT ouvert a sa prochaine echeance (synchronise au
+//    calendrier / alertes par sync_gamme_calendar.py) ;
+//  - la valider (bouton "Realise", QR code, ou cloture de son BT) termine ce
+//    BT, met a jour la gamme (derniere realisation + prochaine echeance) et,
+//    si elle est periodique, genere le BT suivant.
+// Plus de condition "equipement + case Auto-BT" : toutes les gammes (bien,
+// zone, vehicule) generent leurs BT.
+// ============================================================
+function gammeTopoRef(mt){
+  if(!mt.bien)return null;
+  const p=(S.topology?.properties||[]).find(x=>x.name===mt.bien);
+  if(!p)return null;
+  return {propId:p.id,propName:p.name,zoneId:mt.zone_id||null,zoneName:mt.zone_nom||'',subId:mt.sub_id||null,subName:mt.sub_nom||''};
+}
+function gammeBtRecord(mt,status,date,extra){
+  const{by_user,by_email}=resolveMtAssignee(mt);
+  return {title:mt.name,description:mt.description||'',asset_id:mt.asset_id||null,topo_ref:gammeTopoRef(mt),
+    category:mt.bt_category||'Entretien',date,status,cost:0,paid:false,by_user,by_email,
+    gamme_id:mt.id,source:'gamme',docs:[],journal:[],checklist:[],...(extra||{})};
+}
+// Cree le BT ouvert d'une gamme a sa prochaine echeance s'il n'y en a pas deja un.
+async function ensureGammeOpenBt(mt,exceptWoId){
+  const date=mt.type==='periodic'?mt.next_due:(mt.next_due||mt.due_date);
+  if(!date)return null;
+  const deja=S.workOrders.find(w=>w.gamme_id===mt.id&&w.status!=='done'&&w.id!==exceptWoId);
+  if(deja)return deja;
+  const{data,error}=await sb.from('work_orders').insert(gammeBtRecord(mt,'open',date)).select().single();
+  if(error){console.warn('BT de gamme non cree :',error.message);return null;}
+  S.workOrders.push(data);return data;
+}
+// Valide une gamme. opts : by, note, woId (BT deja en cours de cloture : il sert de trace, on n'en cree pas un autre).
+async function validerGamme(mt,opts){
+  opts=opts||{};
+  const by=opts.by||S.currentUser?.name||'—';
+  const note=opts.note||'';
+  const today=new Date().toISOString().split('T')[0];
+  const upd={last_done:today};
+  let nextDue=null;
+  if(mt.type==='periodic'&&mt.period_days){
+    const nd=new Date();nd.setDate(nd.getDate()+mt.period_days);
+    nextDue=nd.toISOString().split('T')[0];upd.next_due=nextDue;
+  }
+  const{error}=await sb.from('maintenance_templates').update(upd).eq('id',mt.id);
+  if(error){alert('Erreur : '+error.message);return null;}
+  Object.assign(mt,upd);
+  // Historique du vehicule / equipement
+  if(mt.asset_id){
+    const asset=S.assets.find(a=>a.id===mt.asset_id);
+    if(asset){
+      const h={id:'x'+Math.random().toString(36).slice(2,9),type:'Entretien',date:today,desc:mt.name+(mt.description?' — '+mt.description:'')+(note?' ('+note+')':''),cost:0,by};
+      asset.history=[...(asset.history||[]),h];
+      await sb.from('assets').update({history:asset.history}).eq('id',asset.id);
+    }
+  }
+  // BT realise : on termine le BT ouvert le plus proche, sinon on en cree un deja termine (trace de l'intervention)
+  const entry={id:uid(),date:new Date().toLocaleDateString('fr-FR')+' '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}),by,note:'Gamme validée'+(note?' — '+note:'')};
+  let done=null;
+  if(opts.woId){
+    done=S.workOrders.find(w=>w.id===opts.woId)||null;
+  }else{
+    const ouverts=S.workOrders.filter(w=>w.gamme_id===mt.id&&w.status!=='done').sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')));
+    if(ouverts[0]){
+      const w=ouverts[0];
+      const u={status:'done',date:today,journal:[...(w.journal||[]),entry]};
+      const r=await sb.from('work_orders').update(u).eq('id',w.id);
+      if(!r.error){Object.assign(w,u);done=w;}
+    }else{
+      const{data}=await sb.from('work_orders').insert(gammeBtRecord(mt,'done',today,{journal:[entry]})).select().single();
+      if(data){S.workOrders.push(data);done=data;}
+    }
+  }
+  // BT suivant (gamme periodique)
+  let next=null;
+  if(nextDue)next=await ensureGammeOpenBt(mt,done?.id);
+  return {nextDue,done,next};
+}
+
+// ============================================================
 // CONFIGURATION EMAIL & DRIVE
 // ============================================================
 const ALERT_EMAIL   = 'antoinejosse56@gmail.com';
@@ -2243,7 +2323,8 @@ function renderAssetDetail(a){
         ${cgField('(U.2) Régime moteur (tr/min)', cg.regime_moteur)}
         ${cgField('(V.7) CO₂ (g/km)', cg.co2)}
         ${cgField('(V.9) Classe environnementale', cg.classe_env)}
-        ${cgField('(X.1) Date CT', cg.date_ct)}
+        ${cgField('(X.1) Contrôle technique : date limite', cg.date_ct)}
+        ${cgField('RDV contrôle technique pris le', cg.rdv_ct)}
         ${cgField('(Z) Remarques', cg.remarques)}
       </div>
     </div>
@@ -7011,7 +7092,7 @@ function renderMaintenance(){
         ${mt.type==='periodic'?`<div style="font-size:11px;color:var(--text3);margin-top:3px">Dernière : ${dateLabel(mt.last_done)}</div>`:''}
         ${user?`<div style="font-size:11px;color:var(--text3)">Assigné : ${user.name}</div>`:''}
         <div style="display:flex;gap:6px;margin-top:8px;align-items:center;flex-wrap:wrap">
-          ${mt.auto_bt?`<span class="badge bteal" title="Génère un BT automatiquement">⚙ Auto-BT</span>`:''}
+          <span class="badge bteal" title="Un BT est généré à chaque validation">🔁 BT récurrent</span>
           ${canEdit()?`<button class="btn btn-sm btn-p" data-done-mt="${mt.id}">✓ Réalisé</button>`:''}
           ${canEdit()?`<button class="btn btn-sm" data-edit-mt="${mt.id}">✎</button> `:''}${isAdmin()?`<button class="btn btn-d btn-sm" data-del-mt="${mt.id}">✕</button>`:''}
           <a class="btn btn-sm" href="https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent('https://antoinejosse56-lang.github.io/GMAO/?action=done&mt='+mt.id)}" target="_blank" title="Télécharger QR Code" style="text-decoration:none">⬡ QR</a>
@@ -7624,6 +7705,7 @@ function renderModal(){
           <div style="font-size:13px;font-weight:500">${d.type}</div>
           <div style="font-size:11px;color:var(--text2)">${d.numero||''} ${d.date_expiry?'· Expire: '+dateLabel(d.date_expiry):''}</div>
           ${d.drive_url?`<a href="${d.drive_url}" target="_blank" style="font-size:11px;color:var(--blue)">&#128279; Voir le document</a>`:''}
+          ${d.date_expiry?`<div style="font-size:11px;color:var(--text2);margin-top:4px">📅 RDV de renouvellement pris le : <input type="date" data-fdoc-rdv="${d.id}" data-membre-id="${mb.id}" value="${d.rdv||''}" style="padding:2px 4px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:11px">${d.rdv?'':' <span style="color:var(--amber)">non pris : rappel chaque lundi 10h</span>'}</div>`:''}
         </div>
         ${days!==null?`<span class="badge ${days<0?'bred':days<=90?'bamber':'bgreen'}">${days<0?'Expiré':'Dans '+days+'j'}</span>`:''}
         <button class="btn btn-d btn-sm" data-del-fdoc="${d.id}" data-membre-id="${mb.id}">✕</button>
@@ -8174,15 +8256,9 @@ function renderModal(){
       <div class="form-group"><label>Assigné à</label><select id="m-muser">${S.users.map(u=>`<option value="${u.id}">${u.name}</option>`).join('')}</select></div>
     </div>
     <div id="mt-auto-bt-wrap">
-      <div class="form-group" style="display:flex;align-items:center;gap:10px;background:var(--bg2);padding:10px;border-radius:var(--radius)">
-        <input type="checkbox" id="m-mautobt" style="width:16px;height:16px;cursor:pointer">
-        <div>
-          <label for="m-mautobt" style="font-weight:500;cursor:pointer">Générer un bon de travaux automatiquement</label>
-          <div style="font-size:11px;color:var(--text2);margin-top:2px">Un nouveau BT sera créé automatiquement à chaque fois que vous marquez cette gamme comme réalisée</div>
-        </div>
-      </div>
-      <div class="form-group" id="m-mbt-cat-wrap" style="display:none">
-        <label>Catégorie du bon généré</label>
+      <div style="background:var(--bg2);padding:10px;border-radius:var(--radius);font-size:11px;color:var(--text2);margin-bottom:10px">🔁 Une gamme est un bon de travaux récurrent : un BT est créé à l'échéance, puis un nouveau BT à chaque validation (périodique).</div>
+      <div class="form-group" id="m-mbt-cat-wrap">
+        <label>Catégorie des bons de travaux</label>
         <select id="m-mbtcat"><option value="Entretien">Entretien</option><option value="Réparation">Réparation</option><option value="Amélioration">Amélioration</option><option value="Urgence">Urgence</option></select>
       </div>
     </div>
@@ -9192,7 +9268,10 @@ function renderModal(){
     </div>
     <div class="g2c">
       <div class="form-group"><label>(V.7) Émissions CO₂ (g/km)</label><input id="cg-co2" type="number" value="${cg.co2||''}"></div>
-      <div class="form-group"><label>(X.1) Date contrôle technique</label><input id="cg-ct" type="date" value="${cg.date_ct||''}"></div>
+      <div class="form-group"><label>(X.1) Contrôle technique : date limite</label><input id="cg-ct" type="date" value="${cg.date_ct||''}"></div>
+    </div>
+    <div class="g2c">
+      <div class="form-group"><label>📅 RDV contrôle technique pris le</label><input id="cg-rdv" type="date" value="${cg.rdv_ct||''}"><div style="font-size:11px;color:var(--text2);margin-top:3px">Tant qu'il est vide, un rappel est envoyé chaque lundi à 10h dès 1 mois avant la date limite.</div></div>
     </div>
     <div class="form-group"><label>(Z) Mentions particulières / Remarques</label><textarea id="cg-rem">${cg.remarques||''}</textarea></div>
     ${mf}`;
@@ -9468,6 +9547,7 @@ async function saveModal(){
     const bySel=q('m-wby-sel');
     const byUser=bySel&&bySel.value&&bySel.value!=='__autre__'?bySel.value:q('m-wby')?.value||w.by_user||'';
     const checklist=w.checklist||[];
+    const wasDone=w.status==='done';
     const upd={title,description:q('m-wd')?.value,category:q('m-wc')?.value,
       status:q('m-wstatus')?.value,date:q('m-wdate')?.value,
       cost:parseFloat(q('m-wcost')?.value)||0,
@@ -9479,6 +9559,11 @@ async function saveModal(){
     const {error}=await sb.from('work_orders').update(upd).eq('id',w.id);
     if(error){alert('Erreur : '+error.message);return;}
     Object.assign(w,upd);
+    // BT issu d'une gamme passe a "Terminé" : valide la gamme et genere le BT suivant
+    if(w.gamme_id&&!wasDone&&upd.status==='done'){
+      const mtOfWo=S.maintenanceTemplates.find(x=>x.id===w.gamme_id);
+      if(mtOfWo){const r=await validerGamme(mtOfWo,{woId:w.id});if(r?.next)alert('✓ Gamme « '+mtOfWo.name+' » validée. Prochain BT créé pour le '+new Date(r.nextDue).toLocaleDateString('fr-FR')+'.');}
+    }
     const kmVal=q('m-wkm')?.value;
     if(kmVal)await logVehiculeReleveFromWo(upd.asset_id,w.id,parseFloat(kmVal),upd.date);
   }
@@ -9565,11 +9650,19 @@ async function saveModal(){
       last_done:q('m-mlast')?.value||mt.last_done,
       next_due:q('m-mnext')?.value||mt.next_due,
       alert_days:q('m-mtalert-on')?.checked?(parseInt(q('m-mtalert-days')?.value)||30):null,
-      auto_bt:q('m-mautobt')?.checked||false,
     };
     const {error}=await sb.from('maintenance_templates').update(rec).eq('id',mt.id);
     if(error){alert('Erreur : '+error.message);return;}
     Object.assign(mt,rec);
+    // Le BT ouvert de la gamme suit la gamme (echeance, lieu, vehicule, intervenant) ; il en existe toujours un
+    const woOuvert=S.workOrders.filter(w=>w.gamme_id===mt.id&&w.status!=='done').sort((a,b)=>String(a.date||'').localeCompare(String(b.date||'')))[0];
+    if(woOuvert){
+      const nd=mt.next_due||mt.due_date;
+      const{by_user,by_email}=resolveMtAssignee(mt);
+      const u={title:mt.name,description:mt.description||'',asset_id:mt.asset_id||null,topo_ref:gammeTopoRef(mt),by_user,by_email,...(nd?{date:nd}:{})};
+      const r=await sb.from('work_orders').update(u).eq('id',woOuvert.id);
+      if(!r.error)Object.assign(woOuvert,u);
+    }else await ensureGammeOpenBt(mt);
   }
 
   if(m.type==='add-mt'){
@@ -9589,12 +9682,12 @@ async function saveModal(){
       description:q('m-md')?.value||null,type,period_days:type==='periodic'?period:null,
       last_done:lastDone,next_due:nextDue,due_date:type==='date'?nextDue:null,
       priority:q('m-mprio')?.value||'medium',assigned_to:q('m-muser')?.value||null,
-      auto_bt:q('m-mautobt')?.checked||false,bt_category:q('m-mbtcat')?.value||null,
+      auto_bt:true,bt_category:q('m-mbtcat')?.value||null,
       alert_days:q('m-mtalert-on')?.checked?(parseInt(q('m-mtalert-days')?.value)||30):null,
     };
     const {data,error}=await sb.from('maintenance_templates').insert(rec).select().single();
     if(error){alert('Erreur : '+error.message);return;}
-    if(data)S.maintenanceTemplates.push(data);
+    if(data){S.maintenanceTemplates.push(data);await ensureGammeOpenBt(data);}
   }
 
   if(m.type==='add-tool'){
@@ -10091,6 +10184,7 @@ async function saveModal(){
       regime_moteur:gn('cg-rpm'),
       co2:gn('cg-co2'),
       date_ct:gv('cg-ct'),
+      rdv_ct:gv('cg-rdv'),
       remarques:gv('cg-rem'),
     };
     const{error}=await sb.from('assets').update({carte_grise:cg}).eq('id',asset.id);
@@ -13639,46 +13733,9 @@ function bindAll(){
     S.tools=S.tools.filter(t=>t.id!==el.dataset.delTool);render();});
   document.querySelectorAll('[data-done-mt]').forEach(el=>el.onclick=async()=>{
     const mt=S.maintenanceTemplates.find(x=>x.id===el.dataset.doneMt);if(!mt)return;
-    const today=new Date();
-    const upd={last_done:NOW};
-    let nextDue=null;
-    if(mt.type==='periodic'){
-      const nd=new Date();nd.setDate(nd.getDate()+mt.period_days);
-      nextDue=nd.toISOString().split('T')[0];
-      upd.next_due=nextDue;
-    }
-    await sb.from('maintenance_templates').update(upd).eq('id',mt.id);
-    Object.assign(mt,upd);
-
-    // Add to asset history
-    if(mt.asset_id){
-      const asset=S.assets.find(a=>a.id===mt.asset_id);
-      if(asset){
-        const h={id:'x'+Math.random().toString(36).slice(2,9),type:'Entretien',date:NOW,desc:mt.name+(mt.description?' — '+mt.description:''),cost:0,by:S.currentUser?.name||'—'};
-        asset.history=[...(asset.history||[]),h];
-        await sb.from('assets').update({history:asset.history}).eq('id',asset.id);
-      }
-    }
-
-    // Auto-create work order if enabled
-    if(mt.auto_bt && mt.asset_id && nextDue){
-      const asset=S.assets.find(a=>a.id===mt.asset_id);
-      const woTitle=mt.name+' (auto)';
-      const woDesc=(mt.description?mt.description+' — ':'')+'Généré auto. Prochaine échéance : '+nextDue;
-      const{by_user,by_email}=resolveMtAssignee(mt);
-      const {data:woData}=await sb.from('work_orders').insert({
-        title:woTitle,description:woDesc,asset_id:mt.asset_id,
-        category:mt.bt_category||'Entretien',date:nextDue,
-        status:'open',cost:0,by_user,by_email,gamme_id:mt.id,source:'gamme'
-      }).select().single();
-      if(woData){
-        S.workOrders.push(woData);
-        alert('✓ Gamme réalisée ! Un bon de travaux a été créé pour le '+new Date(nextDue).toLocaleDateString('fr-FR'));
-      }
-    } else {
-      const msg=mt.type==='periodic'?'Gamme réalisée. Prochaine échéance : '+new Date(nextDue||mt.next_due).toLocaleDateString('fr-FR'):'Gamme marquée comme réalisée.';
-      alert('✓ '+msg);
-    }
+    const r=await validerGamme(mt);
+    if(!r)return;
+    alert('✓ Gamme réalisée.'+(r.next?' Prochain bon de travaux créé pour le '+new Date(r.nextDue).toLocaleDateString('fr-FR')+'.':(r.nextDue?'':' Bon de travaux terminé.')));
     render();
   });
   document.querySelectorAll('[data-del-mt]').forEach(el=>el.onclick=async()=>{
@@ -13789,7 +13846,11 @@ function bindAll(){
       }
     }
     await sb.from('work_orders').update({status:'done'}).eq('id',w.id);
-    w.status='done';render();
+    w.status='done';
+    // BT issu d'une gamme : le terminer = valider la gamme (met a jour la gamme, genere le BT suivant)
+    const mtOfWo=w.gamme_id?S.maintenanceTemplates.find(x=>x.id===w.gamme_id):null;
+    if(mtOfWo){const r=await validerGamme(mtOfWo,{woId:w.id});if(r?.next)alert('✓ Gamme « '+mtOfWo.name+' » validée. Prochain BT créé pour le '+new Date(r.nextDue).toLocaleDateString('fr-FR')+'.');}
+    render();
   });
   document.querySelectorAll('[data-edit-wo]').forEach(el=>el.onclick=()=>{
     const w=S.workOrders.find(x=>x.id===el.dataset.editWo);
@@ -14424,6 +14485,15 @@ function bindAll(){
   });
   const btnAddDocHere=document.getElementById('btn-add-doc-here');
   if(btnAddDocHere)btnAddDocHere.onclick=()=>{S.modal={type:'add-membre-doc',membreId:S.modal?.membreId};render();};
+  // RDV de renouvellement d'un document de personne : le rappel hebdomadaire (rappels_rdv.py) s'arrete une fois le RDV saisi
+  document.querySelectorAll('[data-fdoc-rdv]').forEach(el=>el.onchange=async()=>{
+    const mb=S.famille.find(x=>x.id===el.dataset.membreId);
+    if(!mb)return;
+    const docs=(mb.documents||[]).map(d=>d.id===el.dataset.fdocRdv?{...d,rdv:el.value||null}:d);
+    const {error}=await sb.from('famille').update({documents:docs}).eq('id',mb.id);
+    if(error){alert('Erreur : '+error.message);return;}
+    mb.documents=docs;render();
+  });
   document.querySelectorAll('[data-del-fdoc]').forEach(el=>el.onclick=async()=>{
     if(!confirm('Supprimer ce document ?'))return;
     const mb=S.famille.find(x=>x.id===el.dataset.membreId);
@@ -15761,19 +15831,10 @@ async function handleQRDone(mtId){
   const note=document.getElementById('qr-note')?.value.trim()||'';
   const today=new Date().toISOString().split('T')[0];
   
-  // Calculate next due date
-  let nextDue=null;
-  if(mt.type==='periodic'&&mt.period_days){
-    const d=new Date();d.setDate(d.getDate()+mt.period_days);
-    nextDue=d.toISOString().split('T')[0];
-  }
-  
-  // Update in Supabase
-  const upd={last_done:today};
-  if(nextDue)upd.next_due=nextDue;
-  const {error}=await sb.from('maintenance_templates').update(upd).eq('id',mtId);
-  if(error){alert('Erreur : '+error.message);return;}
-  Object.assign(mt,upd);
+  // Valide la gamme : BT termine (ou cree termine), gamme mise a jour, BT suivant genere
+  const res=await validerGamme(mt,{by,note});
+  if(!res)return;
+  const nextDue=res.nextDue;
   
   // Add journal entry if work_orders exist for this mt
   // Send confirmation email to admin

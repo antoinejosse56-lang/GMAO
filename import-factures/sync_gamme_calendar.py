@@ -1,28 +1,37 @@
 """
 Synchronise les BT issus d'une gamme (work_orders.gamme_id renseigne) vers
-Google Calendar, et envoie une alerte email a l'intervenant assigne (qui
-recoit deja une notification sur son telephone via l'appli Gmail - plus
-simple et plus fiable qu'une vraie notification push).
+Google Calendar.
+
+Regle : un BT de gamme qui arrive a echeance genere un rappel sur l'agenda de
+Pauline et d'Antoine (REMINDER_EMAILS), qui se repete CHAQUE JOUR a 09h30
+(notification telephone a l'heure de l'evenement) tant que le BT n'est pas
+termine ("valide") dans GMAO Pro. L'evenement demarre a la date d'echeance
+du BT (un BT deja en retard rappelle donc des aujourd'hui).
 
 Pour chaque BT ouvert issu d'une gamme :
-- Un evenement (journee entiere, a la date d'echeance) est cree/maintenu
-  dans l'agenda Google dedie de l'intervenant assigne ("GMAO - <nom>",
-  partage automatiquement avec lui a sa premiere creation).
-- Le meme evenement est aussi cree dans l'agenda dedie de chaque admin
-  (qui doit voir tous les BT, pas seulement les siens).
-- Un email est envoye a l'intervenant assigne, une seule fois (memorise via
-  work_orders.gcal_event_ids pour ne pas relancer a chaque execution).
-- Quand un BT passe a l'etat 'done', l'evenement correspondant est retire
-  de tous les agendas ou il avait ete cree.
+- un evenement recurrent quotidien (09h30, des la date d'echeance) est cree /
+  maintenu dans l'agenda Google dedie de chaque destinataire ("GMAO - <nom>",
+  partage automatiquement avec la personne a sa premiere creation) ;
+- un email est envoye aux destinataires, une seule fois a la creation
+  (memorise via work_orders.gcal_event_ids) ;
+- quand le BT passe a 'done', la serie d'evenements est supprimee de tous les
+  agendas (au prochain passage horaire).
 
-A executer periodiquement via une tache planifiee Windows, independamment de
-l'ouverture de GMAO Pro dans un navigateur (voir le message de conversation
-pour la commande Register-ScheduledTask).
+Les rappels d'echeances qui demandent un rendez-vous (CT vehicule, renouvellement
+de papiers...) sont geres par rappels_rdv.py.
+
+A executer toutes les heures (run_all.sh sur le NAS).
 """
 import os
+import sys
 from datetime import datetime, timedelta
 
 import requests
+
+try:  # console Windows (cp1252) : ne jamais planter sur un emoji dans les journaux
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
 from dotenv import load_dotenv
 
 IMPORT_FACTURES_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -43,6 +52,9 @@ OWNER_EMAIL = "antoinejosse56@gmail.com"
 # Domaines d'e-mail internes a l'appli (identifiants de connexion, pas de
 # vraie boite mail) - jamais de creation/partage d'agenda pour ceux-la.
 FAKE_EMAIL_DOMAINS = {"gmao.fr"}
+# Destinataires des rappels de BT (agenda dedie + email a la creation).
+REMINDER_EMAILS = {"antoinejosse56@gmail.com", "pmuseux@gmail.com"}
+REMINDER_HOUR, REMINDER_MIN = 9, 30
 
 
 def log(msg):
@@ -131,29 +143,18 @@ def wo_event_body(wo, asset_name, is_new):
     if original_due:
         description_lines.append(f"Échéance d'origine : {original_due}")
     description_lines.append("Généré depuis une gamme d'entretien GMAO Pro.")
-    # Les vraies Google Tasks ne peuvent pas etre partagees entre comptes
-    # (contrairement a un agenda Calendar), donc on simule leur comportement
-    # avec un evenement horaire que le script redate sur AUJOURD'HUI a chaque
-    # execution tant que le BT reste ouvert : il ne disparait jamais avant
-    # d'etre marque termine dans GMAO Pro, comme une tache en retard.
-    # Une seule notification est envoyee, a la creation (quelques minutes
-    # apres, pour un rappel quasi immediat). Les jours suivants, l'evenement
-    # est simplement redate a 11h sans reminder - il reste visible dans
-    # l'agenda mais ne redeclenche plus d'alerte.
-    now = datetime.now()
-    if is_new:
-        start_time = now + timedelta(minutes=2)
-        reminders = {"useDefault": False, "overrides": [{"method": "popup", "minutes": 0}]}
-    else:
-        start_time = now.replace(hour=11, minute=0, second=0, microsecond=0)
-        reminders = {"useDefault": False, "overrides": []}
+    # Evenement quotidien a 09h30 des la date d'echeance, jusqu'a ce que le BT soit
+    # termine (la serie est alors supprimee par le nettoyage de main()).
+    due = wo.get("due_date") or wo.get("date") or datetime.now().strftime("%Y-%m-%d")
+    start_time = datetime.strptime(due[:10], "%Y-%m-%d").replace(hour=REMINDER_HOUR, minute=REMINDER_MIN)
     end_time = start_time + timedelta(minutes=15)
     return {
-        "summary": f"🔧 {wo['title']}",
-        "description": "\n".join(l for l in description_lines if l),
+        "summary": f"🔧 BT à valider : {wo['title']}",
+        "description": "\n".join(l for l in description_lines if l) + "\nRappel quotidien à 09h30 jusqu'à validation du BT dans GMAO Pro.",
         "start": {"dateTime": start_time.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": "Europe/Paris"},
         "end": {"dateTime": end_time.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": "Europe/Paris"},
-        "reminders": reminders,
+        "recurrence": ["RRULE:FREQ=DAILY"],
+        "reminders": {"useDefault": False, "overrides": [{"method": "popup", "minutes": 0}]},
     }
 
 
@@ -252,10 +253,7 @@ def main():
         is_new = not existing_ids
         asset_name = assets.get(wo.get("asset_id"))
 
-        target_users = list(admins)
-        assignee = by_email.get((wo.get("by_email") or "").lower())
-        if assignee and assignee.get("role") != "admin":
-            target_users.append(assignee)
+        target_users = [u for u in users if (u.get("email") or "").lower() in REMINDER_EMAILS]
 
         updated_ids = dict(existing_ids)
         for user in target_users:
@@ -269,8 +267,9 @@ def main():
             patch_row("work_orders", wo["id"], {"gcal_event_ids": updated_ids})
             log(f"{'Cree' if is_new else 'Mis a jour'} : {wo['title']} -> {len(updated_ids)} agenda(s)")
 
-        if is_new and assignee and assignee.get("email"):
-            send_alert_email(brevo_key, assignee["email"], assignee["name"], wo, asset_name)
+        if is_new:
+            for user in target_users:
+                send_alert_email(brevo_key, user["email"], user["name"], wo, asset_name)
 
     log("Termine.")
 
