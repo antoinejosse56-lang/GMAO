@@ -4489,6 +4489,7 @@ function renderFactures(){
     if(fTab==='savadur'&&f.compte!=='savadur')return false;
     if(fTab==='perso'&&f.compte!=='perso')return false;
     if(S.factFournisseurFilter&&fournKey(f)!==S.factFournisseurFilter)return false;
+    if(S.factGroupeFilter&&!(f.rapprochements||[]).some(x=>x.groupe_id===S.factGroupeFilter))return false;
     if(S.factBienFilter){
       const isAssetFilter=S.factBienFilter.startsWith('asset:');
       const val=S.factBienFilter.slice(S.factBienFilter.indexOf(':')+1);
@@ -4618,6 +4619,29 @@ function renderFactures(){
     </div>`;
   }
 
+  // Paiement groupe : un seul debit bancaire regle plusieurs factures
+  // (rapprochements[].groupe_id commun) - pastille cliquable qui n'affiche
+  // que les factures du groupe, avec leur total compare au debit.
+  const groupeOf=f=>(f.rapprochements||[]).find(x=>x.groupe_id);
+  const groupeChip=f=>{
+    const g=groupeOf(f);
+    if(!g)return '';
+    const n=S.factures.filter(x=>(x.rapprochements||[]).some(r=>r.groupe_id===g.groupe_id)).length;
+    return `<div><span data-fact-groupe="${g.groupe_id}" title="Payée avec ${n-1} autre(s) facture(s) en un seul débit de ${fmt(g.groupe_total)}${g.groupe_libelle?' ('+String(g.groupe_libelle).replace(/"/g,'&quot;')+')':''} — cliquer pour voir le groupe" style="cursor:pointer;font-size:10px;color:var(--blue);text-decoration:underline">🔗 groupé ${fmt(g.groupe_total)}</span></div>`;
+  };
+  const groupeBanner=(()=>{
+    if(!S.factGroupeFilter)return '';
+    const membres=S.factures.filter(f=>(f.rapprochements||[]).some(r=>r.groupe_id===S.factGroupeFilter));
+    if(!membres.length)return '';
+    const ref=groupeOf(membres[0]);
+    const somme=membres.reduce((s,f)=>s+parseFloat(f.montant_ttc||0),0);
+    const ok=Math.abs(somme-ref.groupe_total)<0.01;
+    return `<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px;padding:8px 12px;background:var(--bg2);border-radius:var(--radius);font-size:12px">
+      <span>🔗 <strong>Paiement groupé</strong> du ${dateLabel(ref.date)}${ref.groupe_libelle?' — '+String(ref.groupe_libelle).replace(/</g,'&lt;'):''} : <strong>${fmt(ref.groupe_total)}</strong> débités pour ${membres.length} factures (total ${fmt(somme)} ${ok?'✓ égal au débit':'⚠ différent du débit'})</span>
+      <button class="btn btn-sm" id="fact-groupe-reset">✕ Voir toutes les factures</button>
+    </div>`;
+  })();
+
   const rowHtml=(f)=>{
     const rapBg=estPaye(f)?'':'background:var(--amber-bg)';
     const driveIcon=(f.drive_url||f.document_url)?`<a href="${f.drive_url||f.document_url}" target="_blank" title="Voir la pièce jointe" style="text-decoration:none;background:var(--bg2);border:0.5px solid var(--border);border-radius:4px;padding:2px 6px;font-size:11px">📄 PJ</a>`:'';
@@ -4629,7 +4653,7 @@ function renderFactures(){
       <td style="overflow:hidden"><span class="badge bblue" style="font-size:10px">${f.categorie||'—'}</span></td>
       <td style="font-size:11px;color:var(--blue);overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${wo?((canEdit()||isAdmin())?`<span style="cursor:pointer;text-decoration:underline" data-edit-wo="${wo.id}" title="Modifier ce bon de travaux">${wo.title}</span>`:wo.title):'—'}</td>
       <td style="font-weight:700;color:var(--red);text-align:right;white-space:nowrap">${fmt(f.montant_ttc)}</td>
-      <td style="font-size:11px;white-space:nowrap;text-align:center">${estPaye(f)?dateLabel(f.date_paiement):'<span style="color:var(--amber)">—</span>'}</td>
+      <td style="font-size:11px;white-space:nowrap;text-align:center">${estPaye(f)?dateLabel(f.date_paiement):'<span style="color:var(--amber)">—</span>'}${groupeChip(f)}</td>
       <td style="white-space:nowrap">
         ${canEdit()?`<button class="btn btn-sm" data-edit-fact="${f.id}">✎</button>`:''}
         ${isAdmin()?`<button class="btn btn-d btn-sm" data-del-fact="${f.id}">✕</button>`:''}
@@ -4689,7 +4713,7 @@ function renderFactures(){
   const topNames=[...groups.keys()].sort((a,b)=>a===SANS_BIEN?1:b===SANS_BIEN?-1:a.localeCompare(b));
   const sortMotifs=(labels)=>labels.sort((a,b)=>a===SANS_MOTIF?1:b===SANS_MOTIF?-1:a.localeCompare(b));
 
-  return `${tabBar}${yearBar}
+  return `${tabBar}${yearBar}${groupeBanner}
   <div style="display:flex;gap:10px;margin-bottom:12px;flex-wrap:wrap">
     <div class="stat" style="flex:1"><div class="stat-l">Total ${fTab==='savadur'?'SAVADUR':'Perso'} ${S.factYear||''}</div><div class="stat-v" style="color:var(--red)">${fmt(totalTTC)}</div></div>
     <div class="stat" style="flex:1"><div class="stat-l">Non rapprochées</div><div class="stat-v" style="color:${nonRappr>0?'var(--amber)':'var(--green)'}">${nonRappr}</div></div>
@@ -12871,6 +12895,8 @@ function bindAll(){
   if(q('fact-bien-filter'))q('fact-bien-filter').onchange=e=>{S.factBienFilter=e.target.value;render();};
   if(q('fact-fournisseur-filter'))q('fact-fournisseur-filter').onchange=e=>{S.factFournisseurFilter=e.target.value;render();};
   if(q('fact-fournisseur-reset'))q('fact-fournisseur-reset').onclick=()=>{S.factFournisseurFilter='';render();};
+  document.querySelectorAll('[data-fact-groupe]').forEach(el=>el.onclick=()=>{S.factGroupeFilter=el.dataset.factGroupe;render();});
+  if(q('fact-groupe-reset'))q('fact-groupe-reset').onclick=()=>{S.factGroupeFilter='';render();};
   // Facture d'eau en cours de validation : comparaison live conso facturee vs releves locataires
   (function(){
     function refreshEauEcart(id){

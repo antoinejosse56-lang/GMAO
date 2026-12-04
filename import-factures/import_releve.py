@@ -580,8 +580,11 @@ def process_file(path: Path, tenant_names: list):
                 nb_rapproches += 1
             elif not ambigus and match_group(txn, unrapprochees)[0]:
                 groupe = match_group(txn, unrapprochees)[0]
+                gtotal = round(abs(txn["amount"]), 2)
+                gid = f"groupe-{txn['date'].isoformat()}-{gtotal:.2f}"
                 for g in groupe:
-                    rapprochements = list(g.get("rapprochements") or []) + [{"montant": float(g["montant_ttc"]), "date": txn["date"].isoformat(), "groupe": True}]
+                    rapprochements = list(g.get("rapprochements") or []) + [{"montant": float(g["montant_ttc"]), "date": txn["date"].isoformat(), "groupe": True,
+                                                                             "groupe_id": gid, "groupe_total": gtotal, "groupe_libelle": txn["name"]}]
                     patch = {"rapproche": True, "rapprochements": rapprochements}
                     if not g.get("date_paiement"):
                         patch["date_paiement"] = txn["date"].isoformat()
