@@ -162,7 +162,7 @@ def _tag(text, tag):
 def fetch_savadur_factures():
     resp = requests.get(
         f"{SUPABASE_URL}/rest/v1/factures",
-        params={"compte": "eq.savadur", "select": "id,date,fournisseur,montant_ttc,rapproche,date_paiement"},
+        params={"compte": "eq.savadur", "select": "id,date,fournisseur,montant_ttc,rapproche,date_paiement,rapprochements"},
         headers=HEADERS, timeout=30,
     )
     resp.raise_for_status()
@@ -293,6 +293,22 @@ def apply_recurring(txn, rule, factures_by_id):
     update_facture(facture["id"], patch)
     facture.update(patch)
     return True
+
+
+def known_rapprochements(factures):
+    """Debits deja rattaches a une facture (par un import precedent ou a la
+    main) : {(date ISO, montant): nombre}. Deux releves qui se chevauchent
+    (ex. export complet + export d'un mois) ne doivent pas re-signaler comme
+    'sans facture' une operation deja traitee."""
+    known = {}
+    for f in factures:
+        for r in f.get("rapprochements") or []:
+            try:
+                key = (str(r.get("date"))[:10], round(abs(float(r.get("montant"))), 2))
+            except (TypeError, ValueError):
+                continue
+            known[key] = known.get(key, 0) + 1
+    return known
 
 
 # ---------------------------------------------------------------- credits ---
@@ -468,13 +484,28 @@ def credit_ok_entry(txn, res):
 def recalcul_credits():
     """Rejoue le controle sur les anomalies credit des rapports deja importes."""
     ctx = fetch_credit_context()
-    reports = fetch_paged(TABLE, {"select": "id,fichier_nom,periode_debut,anomalies,nb_credits_non_identifies", "order": "periode_debut"})
+    deja_connus = known_rapprochements(fetch_savadur_factures())
+    reports = fetch_paged(TABLE, {"select": "id,fichier_nom,periode_debut,anomalies,nb_credits_non_identifies,nb_debits_sans_facture,nb_ambigus", "order": "periode_debut"})
     for rep in reports:
         anomalies = rep.get("anomalies") or []
-        if not any(a.get("type") == "credit_non_identifie" and not a.get("parts") for a in anomalies):
+        if not any(a.get("type") in ("credit_non_identifie", "debit_sans_facture", "ambigu") for a in anomalies):
             continue
         new, changed, nb = [], False, rep.get("nb_credits_non_identifies") or 0
+        nb_sf, nb_amb = rep.get("nb_debits_sans_facture") or 0, rep.get("nb_ambigus") or 0
         for a in anomalies:
+            if a.get("type") in ("debit_sans_facture", "ambigu"):
+                kkey = (str(a.get("date"))[:10], round(abs(float(a["montant"])), 2))
+                if deja_connus.get(kkey, 0) > 0:     # deja rapproche a une facture : retirer de la liste a traiter
+                    deja_connus[kkey] -= 1
+                    if a["type"] == "debit_sans_facture":
+                        nb_sf = max(0, nb_sf - 1)
+                    else:
+                        nb_amb = max(0, nb_amb - 1)
+                    changed = True
+                    log(f"  [{rep['periode_debut']}] {a['date']} {a['montant']:>9} {a['libelle'][:34]:34} => deja rapproche a une facture (retire)")
+                    continue
+                new.append(a)
+                continue
             if a.get("type") != "credit_non_identifie" or a.get("parts"):
                 new.append(a)
                 continue
@@ -494,7 +525,7 @@ def recalcul_credits():
                 log(f"  [{rep['periode_debut']}] {a['date']} {a['montant']:>9} {a['libelle'][:34]:34} => reste a traiter{(' : ' + res['suggestion']) if res.get('suggestion') else ''}")
         if changed and not SIMULATION:
             resp = requests.patch(f"{SUPABASE_URL}/rest/v1/{TABLE}?id=eq.{rep['id']}", headers=HEADERS,
-                                  json={"anomalies": new, "nb_credits_non_identifies": nb}, timeout=30)
+                                  json={"anomalies": new, "nb_credits_non_identifies": nb, "nb_debits_sans_facture": nb_sf, "nb_ambigus": nb_amb}, timeout=30)
             if resp.status_code not in (200, 204):
                 raise RuntimeError(f"update rapport {rep['id']} echoue ({resp.status_code}) : {resp.text[:200]}")
 
@@ -525,8 +556,15 @@ def process_file(path: Path, tenant_names: list):
     nb_recurrents_connus = 0
     credit_ctx = fetch_credit_context()
 
+    deja_connus = known_rapprochements(factures)
+    nb_deja = 0
     for txn in txns:
         if txn["type"] == "DEBIT":
+            kkey = (txn["date"].isoformat(), round(abs(txn["amount"]), 2))
+            if deja_connus.get(kkey, 0) > 0:     # deja rapproche (autre releve ou main) : rien a refaire
+                deja_connus[kkey] -= 1
+                nb_deja += 1
+                continue
             rule = recurring.get((txn["name"].strip(), round(abs(txn["amount"]), 2)))
             if rule and apply_recurring(txn, rule, factures_by_id):
                 nb_recurrents_connus += 1
@@ -593,7 +631,7 @@ def process_file(path: Path, tenant_names: list):
         "nb_recurrents_connus": nb_recurrents_connus,
         "anomalies": anomalies,
     })
-    log(f"  -> {nb_rapproches} rapprochee(s), {nb_recurrents_connus} recurrent(s) reconnu(s), {nb_sans_facture} sans facture, {nb_ambigus} ambigu(s), {nb_credits_rapproches} credit(s) rapproche(s), {nb_credits_non_identifies} credit(s) a traiter")
+    log(f"  -> {nb_rapproches} rapprochee(s), {nb_recurrents_connus} recurrent(s) reconnu(s), {nb_sans_facture} sans facture, {nb_ambigus} ambigu(s), {nb_deja} deja rapproche(s) ailleurs, {nb_credits_rapproches} credit(s) rapproche(s), {nb_credits_non_identifies} credit(s) a traiter")
 
     if SIMULATION:
         return
