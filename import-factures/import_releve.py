@@ -525,7 +525,10 @@ def recalcul_credits():
                 log(f"  [{rep['periode_debut']}] {a['date']} {a['montant']:>9} {a['libelle'][:34]:34} => reste a traiter{(' : ' + res['suggestion']) if res.get('suggestion') else ''}")
         if changed and not SIMULATION:
             resp = requests.patch(f"{SUPABASE_URL}/rest/v1/{TABLE}?id=eq.{rep['id']}", headers=HEADERS,
-                                  json={"anomalies": new, "nb_credits_non_identifies": nb, "nb_debits_sans_facture": nb_sf, "nb_ambigus": nb_amb}, timeout=30)
+                                  json={"anomalies": new,
+                                        "nb_credits_non_identifies": sum(1 for a in new if a.get("type") == "credit_non_identifie"),
+                                        "nb_debits_sans_facture": sum(1 for a in new if a.get("type") == "debit_sans_facture"),
+                                        "nb_ambigus": sum(1 for a in new if a.get("type") == "ambigu")}, timeout=30)
             if resp.status_code not in (200, 204):
                 raise RuntimeError(f"update rapport {rep['id']} echoue ({resp.status_code}) : {resp.text[:200]}")
 
