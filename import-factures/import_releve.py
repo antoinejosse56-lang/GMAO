@@ -30,6 +30,8 @@ A lancer periodiquement via le Planificateur de taches Windows, en parallele
 des autres pipelines (meme dependances : SUPABASE_URL/SUPABASE_SERVICE_ROLE_KEY/
 NAS_SAVADUR_PATH/NAS_USER/NAS_PASSWORD, deja dans .env).
 """
+import csv
+import itertools
 import os
 import re
 import subprocess
@@ -50,6 +52,7 @@ NAS_SAVADUR_PATH = os.environ.get("NAS_SAVADUR_PATH", "")
 NAS_USER = os.environ.get("NAS_USER", "")
 NAS_PASSWORD = os.environ.get("NAS_PASSWORD", "")
 
+SIMULATION = "--simulation" in sys.argv   # n'ecrit rien : affiche seulement ce qui serait rapproche
 TABLE = "releve_imports"
 IMPORT_MARKER = "Importée "
 
@@ -104,6 +107,39 @@ def parse_ofx(path: Path):
     return period_start, period_end, txns
 
 
+def parse_csv(path: Path):
+    """Export CSV CMB (";" - colonnes Date operation;Date valeur;Libelle;Debit;Credit,
+    montants a virgule decimale, une ligne vide apres l'entete). Renvoie le
+    meme format que parse_ofx : type DEBIT/CREDIT, montant signe."""
+    raw = path.read_bytes()
+    try:
+        text = raw.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = raw.decode("cp1252", errors="replace")
+
+    def num(v):
+        v = (v or "").strip().replace(" ", "").replace(",", ".")
+        return float(v) if v else None
+
+    txns = []
+    for row in csv.reader(text.splitlines(), delimiter=";"):
+        if len(row) < 4 or not re.match(r"\d{2}/\d{2}/\d{4}$", row[0].strip()):
+            continue
+        debit = num(row[3]); credit = num(row[4]) if len(row) > 4 else None
+        if debit is None and credit is None:
+            continue
+        amount = -abs(debit) if debit is not None else abs(credit)
+        txns.append({
+            "type": "DEBIT" if amount < 0 else "CREDIT",
+            "date": datetime.strptime(row[0].strip(), "%d/%m/%Y").date(),
+            "amount": amount,
+            "name": row[2].strip(),
+            "fitid": None,
+        })
+    dates = [t["date"] for t in txns]
+    return (min(dates) if dates else None), (max(dates) if dates else None), txns
+
+
 def _tag(text, tag):
     m = re.search(rf"<{tag}>([^\r\n<]*)", text)
     return m.group(1).strip() if m else None
@@ -146,6 +182,8 @@ def fetch_recurring_expenses() -> dict:
 
 
 def update_facture(facture_id, patch):
+    if SIMULATION:
+        return
     resp = requests.patch(
         f"{SUPABASE_URL}/rest/v1/factures?id=eq.{facture_id}",
         headers=HEADERS, json=patch, timeout=30,
@@ -155,6 +193,8 @@ def update_facture(facture_id, patch):
 
 
 def insert_report(row):
+    if SIMULATION:
+        return
     resp = requests.post(
         f"{SUPABASE_URL}/rest/v1/{TABLE}",
         headers={**HEADERS, "Prefer": "return=minimal"},
@@ -177,12 +217,41 @@ def match_debit(txn, unrapprochees):
     rapprochement sur le mauvais mois. Mieux vaut remonter tous les candidats
     et laisser un humain choisir en 1 clic dans le GMAO."""
     amount = abs(txn["amount"])
-    candidates = [f for f in unrapprochees if f.get("montant_ttc") is not None and abs(float(f["montant_ttc"]) - amount) < 0.01]
+    candidates = [f for f in unrapprochees if not f.get("rapproche") and f.get("montant_ttc") is not None and abs(float(f["montant_ttc"]) - amount) < 0.01]
     if not candidates:
         return None, []
     if len(candidates) == 1:
         return candidates[0], []
     return None, candidates
+
+
+def _tokens(text):
+    return {w for w in re.findall(r"[a-z]{4,}", (text or "").lower()) if w not in {"carte", "vire", "viremen", "prlv", "paiement"}}
+
+
+def match_group(txn, unrapprochees):
+    """Paiement groupe (ex. une commande Amazon reglee en un debit pour
+    plusieurs factures) : cherche, parmi les factures non rapprochees dont le
+    fournisseur apparait dans le libelle bancaire (ou l'inverse), une
+    combinaison de 2 a 5 factures dont la somme TTC fait exactement le
+    montant debite. Renvoie la liste si UNE SEULE combinaison convient, sinon
+    ([], nb_combinaisons) - dans ce cas on laisse un humain trancher."""
+    amount = round(abs(txn["amount"]), 2)
+    toks = _tokens(txn["name"])
+    pool = []
+    for f in unrapprochees:
+        four = (f.get("fournisseur") or "").lower()
+        if f.get("rapproche") or f.get("montant_ttc") is None or float(f["montant_ttc"]) <= 0 or float(f["montant_ttc"]) >= amount:
+            continue
+        if toks & _tokens(four) or any(t in four for t in toks):
+            pool.append(f)
+    pool = pool[:20]
+    found = []
+    for n in range(2, 6):
+        for combo in itertools.combinations(pool, n):
+            if abs(sum(float(f["montant_ttc"]) for f in combo) - amount) < 0.01:
+                found.append(list(combo))
+    return (found[0], 1) if len(found) == 1 else ([], len(found))
 
 
 def apply_recurring(txn, rule, factures_by_id):
@@ -214,7 +283,7 @@ def apply_recurring(txn, rule, factures_by_id):
 
 def process_file(path: Path, tenant_names: list):
     log(f"Traitement : {path.name}")
-    period_start, period_end, txns = parse_ofx(path)
+    period_start, period_end, txns = (parse_csv(path) if path.suffix.lower() == ".csv" else parse_ofx(path))
     factures = fetch_savadur_factures()
     factures_by_id = {f["id"]: f for f in factures}
     recurring = fetch_recurring_expenses()
@@ -252,6 +321,17 @@ def process_file(path: Path, tenant_names: list):
                 update_facture(match["id"], patch)
                 match.update(patch)  # ne plus le proposer a un autre txn du meme releve
                 nb_rapproches += 1
+            elif not ambigus and match_group(txn, unrapprochees)[0]:
+                groupe = match_group(txn, unrapprochees)[0]
+                for g in groupe:
+                    rapprochements = list(g.get("rapprochements") or []) + [{"montant": float(g["montant_ttc"]), "date": txn["date"].isoformat(), "groupe": True}]
+                    patch = {"rapproche": True, "rapprochements": rapprochements}
+                    if not g.get("date_paiement"):
+                        patch["date_paiement"] = txn["date"].isoformat()
+                    update_facture(g["id"], patch)
+                    g.update(patch)
+                nb_rapproches += len(groupe)
+                log(f"  Paiement groupe {txn['name']} {txn['amount']} : {len(groupe)} factures ({', '.join(str(g.get('fournisseur')) + ' ' + str(g.get('montant_ttc')) for g in groupe)})")
             elif ambigus:
                 nb_ambigus += 1
                 anomalies.append({
@@ -296,6 +376,8 @@ def process_file(path: Path, tenant_names: list):
     })
     log(f"  -> {nb_rapproches} rapprochee(s), {nb_recurrents_connus} recurrent(s) reconnu(s), {nb_sans_facture} sans facture, {nb_ambigus} ambigu(s), {nb_credits_non_identifies} credit(s) non identifie(s)")
 
+    if SIMULATION:
+        return
     marked = path.with_name(IMPORT_MARKER + path.name)
     path.rename(marked)
     log(f"  Renomme : {marked.name}")
@@ -313,7 +395,7 @@ def main():
         sys.exit(f"Dossier introuvable ou inaccessible : {releves_root}")
 
     candidates = [
-        p for p in sorted(releves_root.glob("*/*.ofx"))
+        p for p in sorted(list(releves_root.glob("*/*.ofx")) + list(releves_root.glob("*/*.csv")))
         if p.is_file() and not p.name.startswith(IMPORT_MARKER)
     ]
     log(f"{len(candidates)} releve(s) a traiter dans {releves_root}")
