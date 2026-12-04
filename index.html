@@ -1098,7 +1098,13 @@ async function syncEdlWaterReleve(edl,t){
   return data;
 }
 // Reservation courte duree inactive : fermee a la main ('ferme') ou annulee, detectee a la synchro iCal ('annule').
-function resaInactive(r){return r.statut==='ferme'||r.statut==='annule';}
+// 'Loc en direct' (case a cocher dans la fiche de la reservation) : une location faite en direct mais saisie comme
+// periode fermee/bloquee ou annulee compte comme une vraie reservation (nuits, statistiques).
+function resaInactive(r){return !r.loc_directe&&(r.statut==='ferme'||r.statut==='annule');}
+// Periode bloquee (Lodgify "Closed Period", Airbnb "Not Available"...) : pas une vraie reservation.
+function resaBloquee(r){const n=(r.guest_name||'').toLowerCase();return ['closed period','not available','blocked','bloqu','unavailable','indisponible'].some(k=>n.includes(k));}
+// Nuits a compter dans les totaux/statistiques : 0 pour une annulee, une fermee ou une periode bloquee, sauf 'Loc en direct'.
+function resaNuits(r){return (r.loc_directe||(!resaInactive(r)&&!resaBloquee(r)))?(r.nb_nuits||0):0;}
 // Pastille de suivi du menage Turno pour une reservation (missions lues dans Turno -> table menage_missions).
 // Rien n'est affiche si c'est vous qui faites le menage, pour un sejour termine ou une periode bloquee.
 function menageTurnoBadge(r){
@@ -3651,7 +3657,7 @@ function renderVehicles(){
     :'<span class="badge" style="background:#00B4D8;color:#fff;font-size:9px">Lodgify</span>';
   function roomTable(items,room){
     const total=items.reduce((s,r)=>s+(resaInactive(r)?0:(r.montant_total||0)),0);
-    const nuits=items.reduce((s,r)=>s+(resaInactive(r)?0:(r.nb_nuits||0)),0);
+    const nuits=items.reduce((s,r)=>s+resaNuits(r),0);
     const rows=items.map(function(r){
       const isFerme=resaInactive(r);
       const incomplete=!isFerme&&!r.montant_total;
@@ -3661,7 +3667,7 @@ function renderVehicles(){
         +'<td style="font-size:11px">'+dateLabel(r.date_arrivee)+'</td>'
         +'<td style="font-size:11px">'+dateLabel(r.date_depart)+'</td>'
         +'<td style="text-align:center">'+( r.nb_nuits||"-")+'</td>'
-        +'<td>'+( r.guest_name&&!r.guest_name.includes("***")?r.guest_name:'<span style="color:var(--text3)">Anonyme</span>')+'</td>'
+        +'<td>'+( r.guest_name&&!r.guest_name.includes("***")?r.guest_name:'<span style="color:var(--text3)">Anonyme</span>')+(r.loc_directe?' <span class="badge" style="background:#1D9E75;color:#fff;font-size:9px" title="Loc en direct : comptée dans les statistiques">Direct</span>':'')+'</td>'
         +'<td style="text-align:right">'+( r.montant_nuits?fmt(r.montant_nuits):"—")+'</td>'
         +'<td style="text-align:right">'+( r.frais_menage?fmt(r.frais_menage):"—")+'</td>'
         +'<td style="text-align:center">'  
@@ -3676,7 +3682,8 @@ function renderVehicles(){
         +'<td>'+srcBadge(r.source)+'</td>'
         +'<td style="white-space:nowrap">'
           +(isFerme
-            ?'<button class="btn btn-sm" data-toggle-ferme="'+r.id+'" style="font-size:10px;padding:2px 5px;background:var(--green);color:#fff">&#9745; Ouvrir</button>'
+            ?'<button class="btn btn-sm" data-edit-resa="'+r.id+'" style="font-size:10px;padding:2px 5px" title="Modifier (case Loc en direct)">&#9998;</button>'
+             +'<button class="btn btn-sm" data-toggle-ferme="'+r.id+'" style="font-size:10px;padding:2px 5px;margin-left:2px;background:var(--green);color:#fff">&#9745; Ouvrir</button>'
             :'<button class="btn btn-sm" data-edit-resa="'+r.id+'" style="font-size:10px;padding:2px 5px">&#9998;</button>'
              +'<button class="btn btn-sm" data-toggle-ferme="'+r.id+'" style="font-size:10px;padding:2px 5px;margin-left:2px;background:#95a5a6;color:#fff" title="Fermer logement">&#128683;</button>')
           +(r.montant_total?'<button class="btn btn-sm btn-p" data-facture-resa="'+r.id+'" style="font-size:10px;padding:2px 5px;margin-left:3px">&#128438; Facture</button>':'')
@@ -3686,7 +3693,7 @@ function renderVehicles(){
     return '<div class="card" style="margin-bottom:16px">'
       +'<div style="display:flex;justify-content:space-between;padding-bottom:8px;margin-bottom:10px;border-bottom:2px solid var(--blue)">'
         +'<div style="font-size:14px;font-weight:700;color:var(--blue)">'+room+'</div>'
-        +'<div style="font-size:12px;color:var(--text2)" title="Toutes réservations de la période (y compris fermées/incomplètes), montant brut avant déduction commission/taxe de séjour/ménage — voir Coûts &amp; Revenus &gt; Revenus locatifs pour le net réellement perçu">'+items.length+' résa (brut, tous statuts) — '+nuits+' nuits — '+fmt(total)+' brut</div>'
+        +'<div style="font-size:12px;color:var(--text2)" title="Toutes réservations de la période (y compris fermées/incomplètes), montant brut avant déduction commission/taxe de séjour/ménage — voir Coûts &amp; Revenus &gt; Revenus locatifs pour le net réellement perçu. Les nuits excluent les annulées, les fermées et les périodes bloquées, sauf celles cochées Loc en direct">'+items.length+' résa (brut, tous statuts) — '+nuits+' nuits — '+fmt(total)+' brut</div>'
       +'</div>'
       +(items.length?'<div style="overflow-x:auto"><table style="min-width:600px"><thead><tr>'
         +'<th style="font-size:10px">Arrivée</th><th style="font-size:10px">Départ</th>'
@@ -3698,7 +3705,7 @@ function renderVehicles(){
       +'</div>';
   }
   // Taxe séjour section - Lodgify direct only
-  const resasLodgify=(S.reservations||[]).filter(r=>r.source==='lodgify'&&r.statut!=='annule'&&(S.resaYear===0||(r.date_arrivee||'').startsWith(String(S.resaYear||new Date().getFullYear()))));
+  const resasLodgify=(S.reservations||[]).filter(r=>r.source==='lodgify'&&(r.statut!=='annule'||r.loc_directe)&&(S.resaYear===0||(r.date_arrivee||'').startsWith(String(S.resaYear||new Date().getFullYear()))));
   function taxeAuto(r){const t=S.taxeSejourTaux||5;const p=S.taxeSejourPlafond||4.60;const pn=r.montant_nuits&&r.nb_nuits?r.montant_nuits/r.nb_nuits:0;return Math.round(Math.min(pn*t/100,p)*(r.nb_adultes||1)*(r.nb_nuits||1)*100)/100;}
   const rooms=['Studio','T2'];
   const taxeTable=rooms.map(function(room){
@@ -3714,7 +3721,7 @@ function renderVehicles(){
     const rows=Object.keys(byMonth).sort().map(function(mo){
       const mrs=byMonth[mo];
       const nbResa=mrs.length;
-      const nbNuits=mrs.reduce((s,r)=>s+(r.nb_nuits||0),0);
+      const nbNuits=mrs.reduce((s,r)=>s+resaNuits(r),0);
       const nbAdultes=mrs.reduce((s,r)=>s+(r.nb_adultes||0),0);
       const taxeDue=mrs.reduce((s,r)=>s+taxeAuto(r),0);
       const label=new Date(mo+'-01').toLocaleDateString('fr-FR',{month:'long',year:'numeric'});
@@ -5611,7 +5618,7 @@ function renderFinances(){
             const mo=r.date_arrivee?parseInt(r.date_arrivee.split('-')[1])-1:0;
             if(!byMonth[mo])byMonth[mo]={resas:0,nuits:0,rev:0,menage:0};
             byMonth[mo].resas++;
-            byMonth[mo].nuits+=(r.nb_nuits||0);
+            byMonth[mo].nuits+=resaNuits(r);
             byMonth[mo].rev+=revenusNets(r);
             if(r.menage_prestataire!==false)byMonth[mo].menage+=(r.frais_menage||0);
           });
@@ -9488,6 +9495,7 @@ function renderModal(){
         +'<div class="form-group"><label>Versement hôte (€)</label><input id="resa-total" type="number" step="0.01" value="'+(r.montant_total||'')+'"></div>'
       +'</div>'
       +'<div class="form-group"><label>Notes</label><textarea id="resa-notes" rows="2">'+(r.notes||'')+'</textarea></div>'
+      +'<label style="display:flex;align-items:flex-start;gap:8px;font-size:12px;margin-top:6px;cursor:pointer"><input type="checkbox" id="resa-direct" style="margin-top:2px" '+(r.loc_directe?'checked':'')+'><span><b>Loc en direct</b> — compter ces nuits dans les statistiques même si la réservation est annulée, fermée ou saisie comme période bloquée (sinon elles sont exclues des totaux).</span></label>'
       +'<div style="margin-top:10px;padding:10px;background:var(--bg2);border-radius:6px;font-size:12px">'
         +'<strong>Taxe de séjour calculée :</strong> '
         +fmt(calcTaxeSejour(r.nb_adultes||1,r.nb_nuits||1,r.montant_nuits||0,S.taxeSejourTaux||5,S.taxeSejourPlafond||4.60))
@@ -10562,7 +10570,7 @@ async function saveModal(){
       montant_nuits:parseFloat(q('resa-nuits')?.value)||null,frais_menage:parseFloat(q('resa-menage')?.value)||null,
       frais_resa:parseFloat(q('resa-fraisresa')?.value)||null,
       montant_total:parseFloat(q('resa-total')?.value)||null,notes:q('resa-notes')?.value||null,
-      montant_estime:false};
+      montant_estime:false,loc_directe:!!q('resa-direct')?.checked};
     const{error}=await sb.from('reservations').update(upd).eq('id',r.id);
     if(error){alert('Erreur : '+error.message);return;}
     Object.assign(r,upd);S.modal=null;render();return;
