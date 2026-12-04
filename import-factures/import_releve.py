@@ -11,11 +11,22 @@ anomalies (aucune facture au bon montant, ou plusieurs candidates ambigues)
 sont remontees pour un coup d'oeil humain, dans la table `releve_imports`
 (affichee dans le GMAO, onglet Factures > SAVADUR).
 
-Les operations credit (loyers, CAF...) ne sont PAS modifiees automatiquement
-(rent_payments.paye a des effets de bord ailleurs dans l'appli - quittances,
-dette locataire) : seule une verification informative est faite (le nom du
-payeur correspond-il a un locataire SAVADUR actif ?), remontee elle aussi
-comme anomalie legere si aucun nom ne correspond.
+Les operations credit (loyers, CAF, eau) sont comparees automatiquement aux
+donnees deja saisies, sans jamais modifier rent_payments (paye a des effets de
+bord ailleurs dans l'appli - quittances, dette locataire) :
+  - part locataire (locataire_part a la date date_loc, +/- 6 jours) ;
+  - CAF (somme des `caf` d'un meme locataire partageant la meme date_caf :
+    un versement unique couvrant 2 mois porte la meme date sur les 2 mois) ;
+  - facture d'eau (releves : (nouvel_index - ancien_index) x prix_unitaire),
+    seule ou ajoutee au loyer du meme locataire.
+Seuls les loyers VALIDES (paye=true) sont consideres comme rapproches ; un
+credit qui ne correspond qu'a une quittance non validee, a plusieurs
+candidats ou a rien reste en anomalie, avec un champ `suggestion`. Un releve
+d'eau impayé retrouve de facon unique est marque paye (comme le lien manuel).
+Les credits rapproches sont gardes dans le rapport sous le type
+`credit_rapproche` (trace, non affiche comme a traiter).
+Mode `--recalcul-credits` : rejoue ce controle sur les anomalies credit des
+rapports deja importes (avec --simulation : n'ecrit rien).
 
 Idempotent par nom de fichier : un fichier deja prefixe "Importée " (marque
 apres traitement, directement dans son dossier final - pas de dossier de
@@ -64,7 +75,10 @@ HEADERS = {
 
 
 def log(msg):
-    print(f"[import-releve] {msg}")
+    try:
+        print(f"[import-releve] {msg}")
+    except UnicodeEncodeError:   # console Windows en cp1252 : jamais bloquant
+        print(f"[import-releve] {msg}".encode("ascii", "replace").decode())
 
 
 def connect_nas_share(unc_path):
@@ -281,6 +295,210 @@ def apply_recurring(txn, rule, factures_by_id):
     return True
 
 
+# ---------------------------------------------------------------- credits ---
+CREDIT_WINDOW_DAYS = 6          # ecart accepte entre la date saisie et celle de la banque
+WATER_DELAY_DAYS = 150          # un releve d'eau peut etre regle jusqu'a ~5 mois apres sa date
+
+
+def fetch_paged(table, params):
+    out, offset = [], 0
+    while True:
+        resp = requests.get(
+            f"{SUPABASE_URL}/rest/v1/{table}",
+            params=params, headers={**HEADERS, "Range": f"{offset}-{offset + 999}"}, timeout=60,
+        )
+        resp.raise_for_status()
+        rows = resp.json()
+        out.extend(rows)
+        if len(rows) < 1000:
+            return out
+        offset += 1000
+
+
+def _fold(text):
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", (text or "").lower()) if unicodedata.category(c) != "Mn")
+
+
+def _name_tokens(text):
+    return {w for w in re.findall(r"[a-z]{4,}", _fold(text))} - {"vire", "viremen", "virement", "inst", "monsieur", "madame", "mme", "loyer", "sarl", "restaurant", "japonai"}
+
+
+def fetch_credit_context():
+    tenants = {t["id"]: t for t in fetch_paged("tenants", {"select": "id,nom,logement,actif"})}
+    since = (datetime.now().date() - timedelta(days=500)).year
+    rent = fetch_paged("rent_payments", {
+        "select": "id,tenant_id,annee,mois,mois_num,locataire_part,caf,date_loc,date_caf,paye",
+        "annee": f"gte.{since}",
+    })
+    compteurs = {c["id"]: c for c in fetch_paged("compteurs", {"select": "id,name,tenant_id"}) if c.get("tenant_id")}
+    releves = []
+    for r in fetch_paged("releves", {"select": "id,compteur_id,date,ancien_index,nouvel_index,prix_unitaire,paye,facture_envoyee"}):
+        c = compteurs.get(r["compteur_id"])
+        if not c or r.get("ancien_index") is None or r.get("nouvel_index") is None or r.get("prix_unitaire") is None:
+            continue
+        amount = round((float(r["nouvel_index"]) - float(r["ancien_index"])) * float(r["prix_unitaire"]), 2)
+        if amount <= 0.005:
+            continue
+        releves.append({"id": r["id"], "tenant_id": c["tenant_id"], "date": datetime.strptime(r["date"][:10], "%Y-%m-%d").date(),
+                        "amount": amount, "paye": bool(r.get("paye")), "name": c.get("name")})
+    return {"tenants": tenants, "rent": rent, "releves": releves, "used": set()}
+
+
+def _d(value):
+    return datetime.strptime(value[:10], "%Y-%m-%d").date() if value else None
+
+
+def _fmt(n):
+    return f"{n:.2f}".replace(".", ",") + " €"
+
+
+def _credit_candidates(txn, ctx):
+    d = txn["date"]
+    tenants = ctx["tenants"]
+    tname = lambda tid: (tenants.get(tid) or {}).get("nom") or "?"
+    cands = []
+    loyers_by_tenant = {}
+    for r in ctx["rent"]:
+        dl = _d(r.get("date_loc"))
+        if dl and float(r.get("locataire_part") or 0) > 0.005 and abs((d - dl).days) <= CREDIT_WINDOW_DAYS:
+            c = {"kind": "loyer", "tenant_id": r["tenant_id"], "amount": round(float(r["locataire_part"]), 2), "date": dl,
+                 "validated": bool(r["paye"]), "key": ("loyer", r["id"]), "releves": [],
+                 "label": f"Part locataire {r['mois']} {r['annee']} — {tname(r['tenant_id'])}"}
+            cands.append(c)
+            loyers_by_tenant.setdefault(r["tenant_id"], []).append(c)
+    groups = {}
+    for r in ctx["rent"]:
+        dc = _d(r.get("date_caf"))
+        if dc and float(r.get("caf") or 0) > 0.005 and abs((d - dc).days) <= CREDIT_WINDOW_DAYS:
+            groups.setdefault((r["tenant_id"], dc), []).append(r)
+    for (tid, dc), rows in groups.items():
+        cands.append({"kind": "caf", "tenant_id": tid, "amount": round(sum(float(x["caf"]) for x in rows), 2), "date": dc,
+                      "validated": all(x["paye"] for x in rows), "key": ("caf",) + tuple(sorted(x["id"] for x in rows)), "releves": [],
+                      "rows": rows,
+                      "label": "Part CAF " + " + ".join(f"{x['mois']} {x['annee']}" for x in rows) + f" — {tname(tid)}"})
+    water = {}
+    for rel in ctx["releves"]:
+        if -5 <= (d - rel["date"]).days <= WATER_DELAY_DAYS:
+            water.setdefault(rel["tenant_id"], []).append(rel)
+    for tid, rels in water.items():
+        unpaid = [x for x in rels if not x["paye"]]
+        for n in range(1, min(3, len(unpaid)) + 1):
+            for combo in itertools.combinations(unpaid, n):
+                total = round(sum(x["amount"] for x in combo), 2)
+                lab = f"Facture d'eau — {tname(tid)}" + (f" ({n} relevés)" if n > 1 else "")
+                cands.append({"kind": "eau", "tenant_id": tid, "amount": total, "date": None, "validated": True,
+                              "key": ("eau",) + tuple(sorted(x["id"] for x in combo)), "releves": [x["id"] for x in combo], "label": lab})
+                for base in loyers_by_tenant.get(tid, []):
+                    cands.append({"kind": "loyer+eau", "tenant_id": tid, "amount": round(base["amount"] + total, 2), "date": base["date"],
+                                  "validated": base["validated"], "key": base["key"] + ("eau",) + tuple(sorted(x["id"] for x in combo)),
+                                  "releves": [x["id"] for x in combo], "label": base["label"] + " + " + lab})
+        for x in rels:
+            if x["paye"]:   # deja marque paye : rapprochement sans ecriture
+                cands.append({"kind": "eau", "tenant_id": tid, "amount": x["amount"], "date": None, "validated": True,
+                              "key": ("eau", x["id"]), "releves": [], "label": f"Facture d'eau (déjà marquée payée) — {tname(tid)}"})
+    return cands
+
+
+def match_credit(txn, ctx):
+    """Renvoie un dict {status, label|suggestion, releves}. status :
+    'rapproche' (loyer valide / CAF / eau retrouve de facon unique),
+    'suggestion' (correspondance non validee, ambigue ou partielle),
+    'inconnu' (rien)."""
+    amount = round(abs(txn["amount"]), 2)
+    toks = _name_tokens(txn["name"])
+    tenants = ctx["tenants"]
+    cands = [c for c in _credit_candidates(txn, ctx) if abs(c["amount"] - amount) < 0.01 and c["key"] not in ctx["used"]]
+    name_ok = lambda c: bool(toks & _name_tokens((tenants.get(c["tenant_id"]) or {}).get("nom")))
+    pool = [c for c in cands if c["validated"]] or cands
+    if len(pool) > 1:
+        exact = [c for c in pool if c["date"] == txn["date"]]
+        pool = exact or pool
+    if len(pool) > 1:
+        named = [c for c in pool if name_ok(c)]
+        pool = named or pool
+    if len(pool) > 1:
+        # deux candidats equivalents (meme locataire/part) : rien ne les distingue
+        return {"status": "suggestion", "suggestion": "Plusieurs possibilités : " + " / ".join(c["label"] for c in pool[:4])}
+    if pool:
+        c = pool[0]
+        payeur = "" if (name_ok(c) or c["kind"] == "caf") else f" (payeur « {txn['name']} » ≠ locataire)"
+        if c["validated"]:
+            ctx["used"].add(c["key"])
+            return {"status": "rapproche", "label": c["label"] + payeur, "releves": c["releves"]}
+        return {"status": "suggestion", "suggestion": f"Correspond à : {c['label']} — quittance non validée dans le GMAO{payeur}"}
+    # rien d'identique : pour un credit CAF, montrer ce qui a ete saisi pour aider au controle
+    if re.search(r"\bcaf\b", txn["name"], re.I):
+        near = {}
+        for r in ctx["rent"]:
+            dc = _d(r.get("date_caf"))
+            if dc and float(r.get("caf") or 0) > 0.005 and abs((txn["date"] - dc).days) <= CREDIT_WINDOW_DAYS:
+                near.setdefault(r["tenant_id"], []).append(r)
+        if near:
+            txt = "; ".join(f"{(tenants.get(t) or {}).get('nom', '?')} : " + " + ".join(f"{x['mois']} {x['annee']} {_fmt(float(x['caf']))}" for x in rows)
+                            + f" = {_fmt(sum(float(x['caf']) for x in rows))}" for t, rows in near.items())
+            return {"status": "suggestion", "suggestion": f"CAF saisie à cette date : {txt} — reçu {_fmt(amount)}"}
+    named = [t for t in tenants.values() if toks & _name_tokens(t.get("nom"))]
+    if named:
+        return {"status": "suggestion", "suggestion": f"Payeur reconnu ({named[0]['nom']}) mais montant/date différents de la part locataire, CAF ou eau saisies"}
+    return {"status": "inconnu"}
+
+
+def apply_water_paid(releve_ids):
+    if SIMULATION:
+        return
+    for rid in releve_ids:
+        resp = requests.patch(f"{SUPABASE_URL}/rest/v1/releves?id=eq.{rid}", headers=HEADERS, json={"paye": True}, timeout=30)
+        if resp.status_code not in (200, 204):
+            raise RuntimeError(f"update releve {rid} echoue ({resp.status_code}) : {resp.text[:200]}")
+
+
+def credit_anomaly(txn, res):
+    a = {"type": "credit_non_identifie", "date": txn["date"].isoformat(), "montant": txn["amount"], "libelle": txn["name"]}
+    if res.get("suggestion"):
+        a["suggestion"] = res["suggestion"]
+    return a
+
+
+def credit_ok_entry(txn, res):
+    return {"type": "credit_rapproche", "date": txn["date"].isoformat(), "montant": txn["amount"], "libelle": txn["name"],
+            "parts": [res["label"]] + ([f"{len(res['releves'])} relevé(s) d'eau marqué(s) payé(s)"] if res.get("releves") else [])}
+
+
+def recalcul_credits():
+    """Rejoue le controle sur les anomalies credit des rapports deja importes."""
+    ctx = fetch_credit_context()
+    reports = fetch_paged(TABLE, {"select": "id,fichier_nom,periode_debut,anomalies,nb_credits_non_identifies", "order": "periode_debut"})
+    for rep in reports:
+        anomalies = rep.get("anomalies") or []
+        if not any(a.get("type") == "credit_non_identifie" and not a.get("parts") for a in anomalies):
+            continue
+        new, changed, nb = [], False, rep.get("nb_credits_non_identifies") or 0
+        for a in anomalies:
+            if a.get("type") != "credit_non_identifie" or a.get("parts"):
+                new.append(a)
+                continue
+            txn = {"date": _d(a["date"]), "amount": float(a["montant"]), "name": a.get("libelle") or "", "type": "CREDIT"}
+            res = match_credit(txn, ctx)
+            if res["status"] == "rapproche":
+                apply_water_paid(res.get("releves") or [])
+                new.append(credit_ok_entry(txn, res))
+                nb = max(0, nb - 1)
+                changed = True
+                log(f"  [{rep['periode_debut']}] {a['date']} {a['montant']:>9} {a['libelle'][:34]:34} -> {res['label']}")
+            else:
+                if res.get("suggestion") and res["suggestion"] != a.get("suggestion"):
+                    a = {**a, "suggestion": res["suggestion"]}
+                    changed = True
+                new.append(a)
+                log(f"  [{rep['periode_debut']}] {a['date']} {a['montant']:>9} {a['libelle'][:34]:34} => reste a traiter{(' : ' + res['suggestion']) if res.get('suggestion') else ''}")
+        if changed and not SIMULATION:
+            resp = requests.patch(f"{SUPABASE_URL}/rest/v1/{TABLE}?id=eq.{rep['id']}", headers=HEADERS,
+                                  json={"anomalies": new, "nb_credits_non_identifies": nb}, timeout=30)
+            if resp.status_code not in (200, 204):
+                raise RuntimeError(f"update rapport {rep['id']} echoue ({resp.status_code}) : {resp.text[:200]}")
+
+
 def process_file(path: Path, tenant_names: list):
     log(f"Traitement : {path.name}")
     period_start, period_end, txns = (parse_csv(path) if path.suffix.lower() == ".csv" else parse_ofx(path))
@@ -303,8 +521,9 @@ def process_file(path: Path, tenant_names: list):
     nb_sans_facture = 0
     nb_ambigus = 0
     nb_credits_non_identifies = 0
+    nb_credits_rapproches = 0
     nb_recurrents_connus = 0
-    tenant_names_lower = [n.lower() for n in tenant_names]
+    credit_ctx = fetch_credit_context()
 
     for txn in txns:
         if txn["type"] == "DEBIT":
@@ -350,15 +569,15 @@ def process_file(path: Path, tenant_names: list):
                     "libelle": txn["name"],
                 })
         elif txn["type"] == "CREDIT":
-            name_lower = txn["name"].lower()
-            if not any(tn in name_lower or name_lower in tn for tn in tenant_names_lower if tn):
+            res = match_credit(txn, credit_ctx)
+            if res["status"] == "rapproche":
+                apply_water_paid(res.get("releves") or [])
+                nb_credits_rapproches += 1
+                anomalies.append(credit_ok_entry(txn, res))
+                log(f"  Credit {txn['date']} {txn['amount']} {txn['name']} -> {res['label']}")
+            else:
                 nb_credits_non_identifies += 1
-                anomalies.append({
-                    "type": "credit_non_identifie",
-                    "date": txn["date"].isoformat(),
-                    "montant": txn["amount"],
-                    "libelle": txn["name"],
-                })
+                anomalies.append(credit_anomaly(txn, res))
 
     insert_report({
         "compte": "savadur",
@@ -374,7 +593,7 @@ def process_file(path: Path, tenant_names: list):
         "nb_recurrents_connus": nb_recurrents_connus,
         "anomalies": anomalies,
     })
-    log(f"  -> {nb_rapproches} rapprochee(s), {nb_recurrents_connus} recurrent(s) reconnu(s), {nb_sans_facture} sans facture, {nb_ambigus} ambigu(s), {nb_credits_non_identifies} credit(s) non identifie(s)")
+    log(f"  -> {nb_rapproches} rapprochee(s), {nb_recurrents_connus} recurrent(s) reconnu(s), {nb_sans_facture} sans facture, {nb_ambigus} ambigu(s), {nb_credits_rapproches} credit(s) rapproche(s), {nb_credits_non_identifies} credit(s) a traiter")
 
     if SIMULATION:
         return
@@ -386,6 +605,9 @@ def process_file(path: Path, tenant_names: list):
 def main():
     if not SUPABASE_URL or not SERVICE_KEY:
         sys.exit("SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY manquants dans .env")
+    if "--recalcul-credits" in sys.argv:
+        recalcul_credits()
+        return
     if not NAS_SAVADUR_PATH:
         sys.exit("NAS_SAVADUR_PATH manquant dans .env")
 

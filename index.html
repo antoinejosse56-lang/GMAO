@@ -2931,7 +2931,7 @@ function anomalyLine(r,a,i){
   const icon=a.type==='debit_sans_facture'?'🔴':a.type==='ambigu'?'🟠':'🔵';
   const label=a.type==='debit_sans_facture'?'aucune facture correspondante'
     :a.type==='ambigu'?'plusieurs factures au même montant — à vérifier'
-    :'payeur non reconnu parmi les locataires actifs';
+    :(a.suggestion||'aucun loyer, CAF ni facture d\'eau saisi ne correspond à ce montant').replace(/</g,'&lt;');
   const linkable=a.type==='debit_sans_facture'||a.type==='ambigu';
   const anomalyDate=a.date?new Date(a.date):null;
   const guessPart=/\bcaf\b/i.test(a.libelle||'')?'caf':'locataire';
