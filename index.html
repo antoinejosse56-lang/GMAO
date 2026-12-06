@@ -1246,6 +1246,23 @@ async function validerGamme(mt,opts){
   return {nextDue,done,next};
 }
 
+// BT de gamme coche comme fait dans Google Tasks (liste "GMAO Pro" d'Antoine ou de Pauline) : sync_gamme_calendar.py
+// (toutes les heures sur le NAS) renseigne work_orders.agenda_valide_at / agenda_valide_par ; on termine alors le BT
+// ici, avec la meme logique que le bouton "Terminer" (validerGamme : met a jour la gamme, cree le BT suivant).
+async function traiterValidationsAgenda(){
+  const todo=(S.workOrders||[]).filter(w=>w.gamme_id&&w.status!=='done'&&w.agenda_valide_at);
+  let n=0;
+  for(const w of todo){
+    // un seul onglet/utilisateur traite le BT : celui qui fait passer le statut a 'done' (les autres ne recoivent aucune ligne)
+    const{data}=await sb.from('work_orders').update({status:'done'}).eq('id',w.id).neq('status','done').select();
+    if(!data||!data.length)continue;
+    w.status='done';
+    const mt=(S.maintenanceTemplates||[]).find(x=>x.id===w.gamme_id);
+    if(mt){await validerGamme(mt,{woId:w.id,by:(w.agenda_valide_par||'Agenda')+' (Google Tasks)',note:'coché dans Google Tasks'});n++;}
+  }
+  if(n)render();
+}
+
 // ============================================================
 // CONFIGURATION EMAIL & DRIVE
 // ============================================================
@@ -1446,6 +1463,7 @@ async function loadAll() {
     // l'affichage initial) - re-render une fois fait si des lignes ont ete
     // completees pendant que la vue Reservations etait deja affichee.
     autoCompleteReservations().then(()=>{if(S.view==='reservations')render();});
+    traiterValidationsAgenda().catch(e=>console.warn('Validations agenda :',e));
   } catch(e) {
     console.error('Load error', e);
     showError(e.message || 'Erreur inconnue — vérifiez votre connexion internet');

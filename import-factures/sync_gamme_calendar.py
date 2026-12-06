@@ -3,15 +3,20 @@ Synchronise les BT issus d'une gamme (work_orders.gamme_id renseigne) vers
 Google Calendar.
 
 Regle : un BT de gamme qui arrive a echeance genere un rappel sur l'agenda de
-Pauline et d'Antoine (REMINDER_EMAILS), qui se repete CHAQUE JOUR a 09h30
-(notification telephone a l'heure de l'evenement) tant que le BT n'est pas
-termine ("valide") dans GMAO Pro. L'evenement demarre a la date d'echeance
-du BT (un BT deja en retard rappelle donc des aujourd'hui).
+Pauline et d'Antoine (REMINDER_EMAILS) a 09h30 (notification telephone a
+l'heure de l'evenement), le JOUR de l'echeance uniquement ; s'il n'est pas
+termine ("valide") dans GMAO Pro, le rappel reapparait le lendemain, etc. (un BT
+en retard est affiche aujourd'hui seulement, pas sur tous les jours passes).
+Depuis le 06/12/2026 : UN SEUL evenement ponctuel par BT et par agenda, deplace
+a chaque passage sur max(echeance, aujourd'hui) - l'ancien evenement quotidien
+recurrent remplissait l'agenda de rappels sur tous les jours passes et a venir.
 
 Pour chaque BT ouvert issu d'une gamme :
-- un evenement recurrent quotidien (09h30, des la date d'echeance) est cree /
-  maintenu dans l'agenda Google dedie de chaque destinataire ("GMAO - <nom>",
-  partage automatiquement avec la personne a sa premiere creation) ;
+- un evenement ponctuel (09h30, le jour de l'echeance, ou aujourd'hui si le BT
+  est en retard) est cree / deplace dans l'agenda Google dedie de chaque
+  destinataire ("GMAO - <nom>", partage automatiquement a la premiere creation) ;
+- en plus, une tache Google Tasks (liste "GMAO Pro" de chacun, voir gamme_tasks.py) : la cocher valide le BT
+  (work_orders.agenda_valide_at, puis GMAO Pro termine le BT a son ouverture) ;
 - aucun email : le rappel passe uniquement par la notification de l'appli
   Google Agenda du telephone (popup a l'heure de l'evenement) ;
 - quand le BT passe a 'done', la serie d'evenements est supprimee de tous les
@@ -27,6 +32,8 @@ import sys
 from datetime import datetime, timedelta
 
 import requests
+
+import gamme_tasks
 
 try:  # console Windows (cp1252) : ne jamais planter sur un emoji dans les journaux
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -143,17 +150,21 @@ def wo_event_body(wo, asset_name, is_new):
     if original_due:
         description_lines.append(f"Échéance d'origine : {original_due}")
     description_lines.append("Généré depuis une gamme d'entretien GMAO Pro.")
-    # Evenement quotidien a 09h30 des la date d'echeance, jusqu'a ce que le BT soit
-    # termine (la serie est alors supprimee par le nettoyage de main()).
-    due = wo.get("due_date") or wo.get("date") or datetime.now().strftime("%Y-%m-%d")
-    start_time = datetime.strptime(due[:10], "%Y-%m-%d").replace(hour=REMINDER_HOUR, minute=REMINDER_MIN)
+    # Evenement ponctuel a 09h30 le jour de l'echeance ; BT en retard = aujourd'hui (l'evenement est deplace
+    # chaque jour par upsert_event). Supprime par le nettoyage de main() quand le BT est termine.
+    today = datetime.now().date()
+    due = (wo.get("due_date") or wo.get("date") or today.isoformat())[:10]
+    due_date = datetime.strptime(due, "%Y-%m-%d").date()
+    day = max(due_date, today)
+    retard = (today - due_date).days
+    summary = f"🔧 BT à valider : {wo['title']}" + (f" (échéance {due_date.strftime('%d/%m')})" if retard > 0 else "")
+    start_time = datetime(day.year, day.month, day.day, REMINDER_HOUR, REMINDER_MIN)
     end_time = start_time + timedelta(minutes=15)
     return {
-        "summary": f"🔧 BT à valider : {wo['title']}",
-        "description": "\n".join(l for l in description_lines if l) + "\nRappel quotidien à 09h30 jusqu'à validation du BT dans GMAO Pro.",
+        "summary": summary,
+        "description": "\n".join(l for l in description_lines if l) + "\nRappel le jour de l'échéance, puis chaque jour tant que le BT n'est pas validé dans GMAO Pro.",
         "start": {"dateTime": start_time.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": "Europe/Paris"},
         "end": {"dateTime": end_time.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": "Europe/Paris"},
-        "recurrence": ["RRULE:FREQ=DAILY"],
         "reminders": {"useDefault": False, "overrides": [{"method": "popup", "minutes": 0}]},
     }
 
@@ -162,6 +173,17 @@ def upsert_event(token, calendar_id, wo, asset_name, existing_ids, is_new):
     body = wo_event_body(wo, asset_name, is_new)
     event_id = existing_ids.get(calendar_id)
     if event_id:
+        cur = requests.get(
+            f"https://www.googleapis.com/calendar/v3/calendars/{calendar_id}/events/{event_id}",
+            headers=gcal_headers(token), timeout=30,
+        )
+        if cur.ok:
+            ev = cur.json()
+            # deja a jour (meme jour, meme titre, plus de recurrence) : on ne touche a rien
+            if (ev.get("status") != "cancelled" and not ev.get("recurrence") and not ev.get("recurringEventId")
+                    and (ev.get("start") or {}).get("dateTime", "")[:10] == body["start"]["dateTime"][:10]
+                    and ev.get("summary") == body["summary"]):
+                return event_id
         resp = requests.put(
             f"https://www.googleapis.com/calendar/v3/calendars/{calendar_id}/events/{event_id}",
             headers=gcal_headers(token), json=body, timeout=30,
@@ -231,8 +253,25 @@ def main():
     users = fetch_all("users", {"select": "*"})
     assets = {a["id"]: a["name"] for a in fetch_all("assets", {"select": "id,name"})}
     work_orders = fetch_all("work_orders", {"select": "*", "gamme_id": "not.is.null"})
-    open_wos = [w for w in work_orders if w.get("status") != "done"]
-    closed_wos = [w for w in work_orders if w.get("status") == "done" and w.get("gcal_event_ids")]
+
+    # 0. BT coches dans Google Tasks (liste "GMAO Pro" d'Antoine ou de Pauline) : on le note dans GMAO
+    # (agenda_valide_at / agenda_valide_par) ; GMAO Pro termine le BT a son ouverture (validerGamme).
+    handles = gamme_tasks.connect_all(users)
+    for wo in work_orders:
+        if wo.get("status") == "done" or wo.get("agenda_valide_at"):
+            continue
+        qui = gamme_tasks.completed_by(handles, wo["id"])
+        if qui:
+            upd = {"agenda_valide_at": datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "agenda_valide_par": qui}
+            patch_row("work_orders", wo["id"], upd)
+            wo.update(upd)
+            log(f"BT valide depuis Google Tasks par {qui} : {wo['title']}")
+
+    def termine(w):
+        return w.get("status") == "done" or bool(w.get("agenda_valide_at"))
+
+    open_wos = [w for w in work_orders if not termine(w)]
+    closed_wos = [w for w in work_orders if termine(w) and w.get("gcal_event_ids")]
 
     log(f"{len(open_wos)} BT ouvert(s) issu(s) d'une gamme, {len(closed_wos)} termine(s) avec evenement(s) a retirer.")
 
@@ -266,6 +305,12 @@ def main():
         if updated_ids != existing_ids:
             patch_row("work_orders", wo["id"], {"gcal_event_ids": updated_ids})
             log(f"{'Cree' if is_new else 'Mis a jour'} : {wo['title']} -> {len(updated_ids)} agenda(s)")
+
+    # 3. Taches Google Tasks : creees / deplacees pour les BT ouverts, cochees pour les BT termines ou valides
+    today = datetime.now().date()
+    for wo in open_wos:
+        gamme_tasks.sync_open(handles, wo, assets.get(wo.get("asset_id")), today)
+    gamme_tasks.complete_tasks(handles, [w["id"] for w in work_orders if termine(w)], [w["id"] for w in work_orders])
 
     log("Termine.")
 
