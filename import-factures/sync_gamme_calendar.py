@@ -29,7 +29,7 @@ A executer toutes les heures (run_all.sh sur le NAS).
 """
 import os
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 
 import requests
 
@@ -262,7 +262,7 @@ def main():
             continue
         qui = gamme_tasks.completed_by(handles, wo["id"])
         if qui:
-            upd = {"agenda_valide_at": datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"), "agenda_valide_par": qui}
+            upd = {"agenda_valide_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "agenda_valide_par": qui}
             patch_row("work_orders", wo["id"], upd)
             wo.update(upd)
             log(f"BT valide depuis Google Tasks par {qui} : {wo['title']}")
