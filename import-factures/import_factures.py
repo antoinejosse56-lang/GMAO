@@ -1,7 +1,8 @@
 """
 Scan le dossier de factures (local ou reseau), detecte les nouveaux fichiers
 (PDF ou photos de tickets), les upload dans Supabase Storage, tente une
-extraction basique (texte natif PDF uniquement - pas d'OCR en v1), et les
+extraction basique (texte natif PDF ; photos et PDF scannes lus par Claude via
+lecture_ia.py si ANTHROPIC_API_KEY est configuree), et les
 enregistre dans la table `factures_a_valider` pour validation manuelle dans
 le GMAO.
 
@@ -50,6 +51,16 @@ try:
     import docx as docx_lib
 except ImportError:
     docx_lib = None
+
+try:
+    import lecture_ia  # lecture des photos / scans par Claude (inerte sans ANTHROPIC_API_KEY)
+except ImportError:
+    lecture_ia = None
+
+try:
+    import ocr_drive  # OCR gratuit via Google Drive (inerte sans GOOGLE_DRIVE_REFRESH_TOKEN)
+except ImportError:
+    ocr_drive = None
 
 try:
     import win32com.client as win32
@@ -471,6 +482,26 @@ def guess_montant_ttc(text: str):
     return None
 
 
+def guess_montant_ttc_ocr(text: str):
+    """Variante pour le texte issu de l'OCR (ocr_drive.py) : l'OCR met souvent le montant sur la ligne SUIVANT le
+    libelle (colonnes d'un tableau). Meme logique que guess_montant_ttc, essayee d'abord ; en repli, on accepte un
+    retour a la ligne entre le libelle et le montant. Les montants proches d'un libelle HT / TVA ne sont jamais pris."""
+    found = guess_montant_ttc(text)
+    if found is not None or not text:
+        return found
+    for label in MONTANT_LABELS:
+        pattern = re.compile(label + r"[^\d€]{0,40}?" + AMOUNT_RE, re.IGNORECASE)
+        matches = pattern.findall(text)
+        if matches:
+            raw = matches[-1]
+            normalized = raw.replace(" ", "").replace(".", "").replace(",", ".")                 if "," in raw else raw.replace(" ", "")
+            try:
+                return round(float(normalized), 2)
+            except ValueError:
+                continue
+    return None
+
+
 # Marqueurs qui indiquent que la ligne N'EST PAS un nom d'entreprise (mentions legales,
 # coordonnees, TVA...) - une ligne qui en contient un est rejetee entierement.
 # Mots entiers (\b) pour eviter de rejeter a tort un nom contenant la sous-chaine
@@ -665,12 +696,14 @@ def process_file(path: Path, chemin_relatif: str, word_converter: "LazyWordConve
         insert_row(row)
         return False
 
+    lire_ia = ext in (".jpg", ".jpeg", ".png")  # photos : toujours lues par l'IA si activee
     if ext == ".pdf":
         try:
             text = extract_pdf_text(path)
             row["montant_ttc"] = guess_montant_ttc(text)
             row["entreprise"] = guess_entreprise(text)
             row["date_facture"] = guess_date_facture(text)
+            lire_ia = (not text.strip()) or row["montant_ttc"] is None  # scan sans texte, ou montant introuvable
             if not text.strip():
                 row["erreur_extraction"] = (
                     "Aucun texte extrait (probablement un PDF scanne / image) — "
@@ -703,8 +736,33 @@ def process_file(path: Path, chemin_relatif: str, word_converter: "LazyWordConve
             "Format .doc (Word 97-2003) non pris en charge pour l'extraction automatique — "
             "saisie manuelle necessaire."
         )
-    # Pour les images (.jpg/.jpeg/.png) : pas d'extraction en v1 (OCR reporte a la v2),
-    # entreprise/montant_ttc restent vides pour saisie manuelle - ce n'est pas une erreur.
+    # Photos (.jpg/.jpeg/.png), PDF scannes et PDF dont le montant est introuvable :
+    #   1. lecture par Claude (vision) si ANTHROPIC_API_KEY est configuree (lecture_ia.py) ;
+    #   2. sinon OCR gratuit de Google Drive (ocr_drive.py) + memes heuristiques que les PDF a texte ;
+    #   3. sinon champs vides pour saisie manuelle (la tache planifiee "lecture Claude" du PC peut alors prendre le relais,
+    #      voir lecture_claude_pc.py).
+    if lire_ia:
+        lu = None
+        if lecture_ia is not None and lecture_ia.disponible():
+            lu = lecture_ia.lire_facture(content, ext)
+        if not lu and ocr_drive is not None and ocr_drive.disponible():
+            texte_ocr = ocr_drive.lire_texte(content, ext)
+            if texte_ocr and texte_ocr.strip():
+                lu = {
+                    "entreprise": guess_entreprise(texte_ocr),
+                    "date_facture": guess_date_facture(texte_ocr),
+                    "montant_ttc": guess_montant_ttc_ocr(texte_ocr),
+                    "description": None,
+                }
+                if any(lu.values()):
+                    lu["note"] = "Pre-rempli par OCR Google - verifier tous les champs avant de valider."
+                else:
+                    lu["note"] = "OCR Google : texte lu mais aucun champ reconnu - saisie manuelle necessaire."
+        if lu:
+            for champ in ("entreprise", "date_facture", "montant_ttc", "description"):
+                if row.get(champ) in (None, "") and lu.get(champ) not in (None, ""):
+                    row[champ] = lu[champ]
+            row["erreur_extraction"] = lu["note"]  # remplace "aucun texte extrait" : l'IA / l'OCR a pris le relais
 
     if ext in (".doc", ".docx", ".odt") and word_converter is not None:
         try:
