@@ -4401,6 +4401,260 @@ function favFileUrl(f){
   return `${SUPABASE_URL}/storage/v1/object/public/factures-a-valider/${p}`;
 }
 const favSaisieRapide=f=>(f.chemin_relatif||'').startsWith('saisie-rapide/');
+// Fichier range dans documents-locataires (saisie rapide ou morceau decoupe) :
+// a la validation il va dans drive_url pour que la copie NAS le classe.
+const favFichierLocataires=f=>favSaisieRapide(f)||(f.chemin_relatif||'').startsWith('decoupe/');
+
+// ============================================================
+// DECOUPER un PDF des factures a valider en plusieurs documents
+// (ex : dossier de diagnostics -> DPE, electricite, ERP). Le fichier
+// d'origine n'est jamais supprime ni modifie.
+// ============================================================
+const PDFJS_BASE='https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/';
+const DECOUPE_FACTURE='__facture__';
+const DECOUPE_COULEURS=['#185FA5','#C0392B','#1E8449','#B9770E','#7D3C98','#117A65','#A93272','#566573'];
+let pdfjsPromesse=null;
+function chargerPdfjs(){
+  if(window.pdfjsLib)return Promise.resolve(window.pdfjsLib);
+  if(!pdfjsPromesse)pdfjsPromesse=new Promise((ok,ko)=>{
+    const s=document.createElement('script');s.src=PDFJS_BASE+'pdf.min.js';
+    s.onload=()=>{window.pdfjsLib.GlobalWorkerOptions.workerSrc=PDFJS_BASE+'pdf.worker.min.js';ok(window.pdfjsLib);};
+    s.onerror=()=>{pdfjsPromesse=null;s.remove();ko(new Error('aperçu des pages indisponible (réseau)'));};
+    document.head.appendChild(s);
+  });
+  return pdfjsPromesse;
+}
+// [4,5,6,9] -> "4 à 6, 9"
+function pagesTexte(pages){
+  const l=[...pages].sort((a,b)=>a-b),out=[];
+  for(let i=0;i<l.length;i++){
+    let j=i;while(l[j+1]===l[j]+1)j++;
+    out.push(j>i+1?l[i]+' à '+l[j]:l.slice(i,j+1).join(', '));i=j;
+  }
+  return out.join(', ');
+}
+
+async function ouvrirDecoupe(favId){
+  const fav=(S.facturesAValider||[]).find(x=>x.id===favId);
+  const url=fav&&favFileUrl(fav);
+  if(!url||document.getElementById('decoupe'))return;
+  const ligne=sel=>document.querySelector(sel+'[data-fav-id="'+favId+'"]')?.value||'';
+  const dateRef=ligne('.fav-date')||fav.date_facture||fav.fichier_date||'';
+  const bienRef=document.querySelector('.fav-splits[data-fav-id="'+favId+'"] .fav-split-bien')?.value||fav.bien||'';
+  const esc=t=>String(t||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/"/g,'&quot;');
+  const parts=[];
+  const nouvellePartie=()=>parts.push({type:'',autre:'',date:dateRef,pages:new Set(),fait:false});
+  nouvellePartie();
+  let active=0,dernierePage=0,nbPages=0,octets=null,apercu=null,occupe=false;
+  const champ='width:100%;box-sizing:border-box;padding:7px 8px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:13px;margin-top:3px';
+
+  const voile=document.createElement('div');
+  voile.id='decoupe';
+  voile.innerHTML=`<style>
+    #decoupe{position:fixed;inset:0;z-index:9000;background:var(--bg);color:var(--text);display:flex;flex-direction:column}
+    #decoupe .dc-tete{display:flex;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--border2)}
+    #decoupe .dc-corps{flex:1;min-height:0;display:flex}
+    #decoupe .dc-panneau{width:330px;flex-shrink:0;overflow:auto;padding:12px;border-right:1px solid var(--border2);font-size:12px}
+    #decoupe .dc-pages{flex:1;min-height:0;overflow:auto;padding:12px;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));grid-auto-rows:max-content;gap:10px;align-content:start}
+    #decoupe .dc-page{position:relative;border:3px solid var(--border2);border-radius:8px;background:#fff;cursor:pointer;aspect-ratio:210/297;overflow:hidden;user-select:none}
+    #decoupe .dc-page canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+    #decoupe .dc-num{position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.65);color:#fff;font-size:11px;padding:1px 6px;border-radius:6px}
+    #decoupe .dc-loupe{position:absolute;right:4px;bottom:4px;border:none;background:rgba(0,0,0,.65);color:#fff;border-radius:6px;cursor:pointer;padding:3px 7px}
+    #decoupe .dc-marques{position:absolute;left:4px;top:4px;display:flex;gap:3px;flex-wrap:wrap}
+    #decoupe .dc-marques span{color:#fff;font-size:12px;font-weight:700;border-radius:10px;padding:2px 8px}
+    #decoupe .dc-partie{border:2px solid var(--border2);border-radius:10px;padding:8px;margin-bottom:8px;cursor:pointer}
+    #decoupe .dc-grand{position:absolute;inset:0;background:rgba(0,0,0,.85);overflow:auto;text-align:center;padding:12px;cursor:zoom-out;z-index:2}
+    #decoupe .dc-grand canvas{max-width:100%;height:auto;background:#fff}
+    @media(max-width:700px){#decoupe .dc-corps{flex-direction:column}#decoupe .dc-panneau{width:auto;max-height:50%;border-right:0;border-bottom:1px solid var(--border2)}#decoupe .dc-pages{grid-template-columns:repeat(auto-fill,minmax(110px,1fr))}}
+  </style>
+  <div class="dc-tete"><div style="font-weight:700;flex:1;min-width:0;word-break:break-all">✂️ Découper : ${esc(fav.fichier_nom)}</div><button class="btn btn-sm" data-dc="fermer">✕ Fermer</button></div>
+  <div class="dc-corps">
+    <div class="dc-panneau">
+      <label>Bien / Local<select data-dc="bien" style="${champ}">${renderOpts(buildBienOptsBase(),bienRef)}</select></label>
+      <select data-dc="locataire" style="${champ};margin-bottom:10px"></select>
+      <div style="color:var(--text2);margin-bottom:8px">Touchez un document ci-dessous, puis les pages qui le composent. Maj + clic prend toute une série.</div>
+      <div data-dc="parties"></div>
+      <button class="btn btn-sm" data-dc="ajouter">+ Ajouter un document</button>
+      <label style="display:flex;gap:6px;align-items:flex-start;margin:12px 0"><input type="checkbox" data-dc="retirer" checked> Retirer le fichier d'origine de la liste (il reste conservé)</label>
+      <button class="btn btn-p" data-dc="valider" style="width:100%" disabled>Découper et enregistrer</button>
+    </div>
+    <div class="dc-pages" data-dc="pages">Chargement du document…</div>
+  </div>`;
+  document.body.appendChild(voile);
+  const q=n=>voile.querySelector('[data-dc="'+n+'"]');
+
+  const majLocataires=()=>{
+    const bien=q('bien').value,sel=q('locataire');
+    sel.innerHTML=tenantOptionsHtml(bien,'');
+    sel.style.display=bien&&tenantsOfBien(bien).length?'':'none';
+  };
+  const majMarques=()=>{
+    voile.querySelectorAll('.dc-page').forEach(el=>{
+      const n=+el.dataset.page;
+      const dans=parts.map((p,i)=>p.pages.has(n)?i:-1).filter(i=>i>=0);
+      el.querySelector('.dc-marques').innerHTML=dans.map(i=>`<span style="background:${DECOUPE_COULEURS[i%DECOUPE_COULEURS.length]}">${i+1}</span>`).join('');
+      el.style.borderColor=dans.length?DECOUPE_COULEURS[(dans.includes(active)?active:dans[0])%DECOUPE_COULEURS.length]:'var(--border2)';
+    });
+    voile.querySelectorAll('.dc-resume').forEach(el=>{
+      const p=parts[+el.dataset.i];
+      el.textContent=p.pages.size?`${p.pages.size} page(s) : ${pagesTexte(p.pages)}`:'Aucune page choisie';
+    });
+  };
+  const dessinerParties=()=>{
+    q('parties').innerHTML=parts.map((p,i)=>{
+      const c=DECOUPE_COULEURS[i%DECOUPE_COULEURS.length];
+      const bloque=p.fait?'disabled':'';
+      return `<div class="dc-partie" data-i="${i}" style="${i===active?'border-color:'+c:''}">
+        <div style="display:flex;align-items:center;gap:6px"><span style="background:${c};color:#fff;border-radius:10px;padding:1px 8px;font-weight:700">${i+1}</span>
+          <b style="flex:1">${p.fait?'✓ Enregistré':i===active?'Choisissez ses pages':'Document '+(i+1)}</b>
+          ${parts.length>1&&!p.fait?`<button class="btn btn-sm btn-d" data-retirer="${i}" style="padding:1px 6px">✕</button>`:''}</div>
+        <select data-type="${i}" ${bloque} style="${champ}"><option value="">— Type de document —</option>${DOC_TYPES.map(t=>`<option value="${t}" ${p.type===t?'selected':''}>${t}</option>`).join('')}<option value="${DECOUPE_FACTURE}" ${p.type===DECOUPE_FACTURE?'selected':''}>Facture (reste à valider)</option></select>
+        ${p.type==='Autre'?`<input data-autre="${i}" ${bloque} value="${esc(p.autre)}" placeholder="Nom du document..." style="${champ}">`:''}
+        <label style="display:block;margin-top:4px">Date du document<input type="date" data-date="${i}" ${bloque} value="${p.date}" style="${champ}"></label>
+        <div class="dc-resume" data-i="${i}" style="margin-top:4px;color:var(--text2)"></div>
+      </div>`;
+    }).join('');
+    q('parties').querySelectorAll('.dc-partie').forEach(el=>el.onclick=e=>{
+      if(e.target.closest('select,input,button,label'))return;
+      active=+el.dataset.i;dessinerParties();
+    });
+    const lier=(attr,evt,fn)=>q('parties').querySelectorAll('['+attr+']').forEach(el=>el[evt]=()=>fn(el,+el.getAttribute(attr)));
+    lier('data-type','onchange',(el,i)=>{parts[i].type=el.value;active=i;dessinerParties();});
+    lier('data-autre','oninput',(el,i)=>{parts[i].autre=el.value;});
+    lier('data-date','onchange',(el,i)=>{parts[i].date=el.value;});
+    lier('data-retirer','onclick',(el,i)=>{parts.splice(i,1);active=Math.min(active,parts.length-1);dessinerParties();});
+    majMarques();
+  };
+
+  const rendrePage=async(n,largeur)=>{
+    const page=await apercu.getPage(n);
+    const base=page.getViewport({scale:1});
+    const vue=page.getViewport({scale:largeur/base.width});
+    const c=document.createElement('canvas');
+    c.width=Math.ceil(vue.width);c.height=Math.ceil(vue.height);
+    await page.render({canvasContext:c.getContext('2d'),viewport:vue}).promise;
+    return c;
+  };
+  const agrandir=async n=>{
+    const grand=document.createElement('div');grand.className='dc-grand';
+    grand.onclick=()=>grand.remove();
+    voile.appendChild(grand);
+    grand.appendChild(await rendrePage(n,Math.min(1400,window.innerWidth*1.5)));
+  };
+
+  q('bien').onchange=majLocataires;
+  q('ajouter').onclick=()=>{nouvellePartie();active=parts.length-1;dessinerParties();};
+  q('fermer').onclick=()=>{
+    if(occupe)return;
+    if(parts.some(p=>!p.fait&&p.pages.size)&&!confirm('Fermer sans enregistrer le découpage ?'))return;
+    apercu?.destroy();voile.remove();render();
+  };
+  majLocataires();
+  dessinerParties();
+
+  q('valider').onclick=async()=>{
+    if(occupe)return;
+    const bien=q('bien').value,tenantId=q('locataire').value,retirer=q('retirer').checked;
+    const aFaire=parts.filter(p=>!p.fait);
+    for(const p of aFaire){
+      const nom='Document '+(parts.indexOf(p)+1);
+      if(!p.type)return alert(nom+' : choisissez son type.');
+      if(p.type==='Autre'&&!p.autre.trim())return alert(nom+' : donnez-lui un nom.');
+      if(!p.pages.size)return alert(nom+' : choisissez ses pages.');
+      if(p.type!==DECOUPE_FACTURE&&!bien)return alert('Choisissez le bien / local concerné.');
+    }
+    const libelle=p=>p.type===DECOUPE_FACTURE?'Facture':p.type==='Autre'?p.autre.trim():p.type;
+    const prises=new Set(parts.flatMap(p=>[...p.pages]));
+    const reste=nbPages-prises.size;
+    if(aFaire.length&&!confirm(`Créer ${aFaire.length} document(s) ?\n\n${aFaire.map(p=>'• '+libelle(p)+' — pages '+pagesTexte(p.pages)).join('\n')}\n\nBien : ${bien||'aucun'}${reste?`\n\n${reste} page(s) dans aucun document : elles restent dans le fichier d'origine.`:''}`))return;
+    occupe=true;
+    const bouton=q('valider');bouton.disabled=true;bouton.textContent='⏳ Découpage en cours…';
+    try{
+      const source=await PDFLib.PDFDocument.load(octets.slice(0));
+      for(const p of aFaire){
+        const decoupe=await PDFLib.PDFDocument.create();
+        const copies=await decoupe.copyPages(source,[...p.pages].sort((a,b)=>a-b).map(n=>n-1));
+        copies.forEach(c=>decoupe.addPage(c));
+        const blob=new Blob([await decoupe.save()],{type:'application/pdf'});
+        const estFacture=p.type===DECOUPE_FACTURE;
+        const morceau=crypto.randomUUID();
+        const slug=(bien||'sans_bien').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^a-zA-Z0-9]+/g,'_');
+        const path=estFacture?`factures/${morceau}/${Date.now()}.pdf`:`biens/${slug}/${Date.now()}_${morceau.slice(0,8)}.pdf`;
+        const{error:upErr}=await sb.storage.from('documents-locataires').upload(path,blob,{contentType:'application/pdf',cacheControl:'0'});
+        if(upErr)throw new Error('envoi du fichier : '+upErr.message);
+        const adresse=sb.storage.from('documents-locataires').getPublicUrl(path).data.publicUrl;
+        const nomFichier=libelle(p)+' - '+(fav.fichier_nom||'document').replace(/\.[^.]+$/,'')+'.pdf';
+        if(estFacture){
+          const rec={fichier_nom:nomFichier,fichier_date:p.date||null,date_facture:p.date||null,chemin_relatif:`decoupe/${morceau}.pdf`,storage_path:adresse,statut:'en_attente',bien:bien||null,compte:bien?(dubailFilter(bien)?'savadur':'perso'):(fav.compte||null)};
+          const{data,error}=await sb.from('factures_a_valider').insert(rec).select().single();
+          if(error)throw new Error('enregistrement : '+error.message);
+          S.facturesAValider.unshift(data);
+        }else{
+          const type=libelle(p);
+          const cle=DOC_TYPE_TO_DIAG_KEY[type];
+          const fin=cle?diagExpiry(p.date,cle):null;
+          const rec={bien,type,date:p.date||null,date_expiry:fin?fin.toISOString().slice(0,10):null,document_url:adresse,fichier_nom:nomFichier};
+          if(tenantId)rec.tenant_id=tenantId;
+          const{data,error}=await sb.from('bien_documents').insert(rec).select().single();
+          if(error)throw new Error('classement : '+error.message);
+          S.bienDocuments.unshift(data);
+        }
+        p.fait=true;dessinerParties();
+      }
+      if(retirer){
+        const{error}=await sb.from('factures_a_valider').update({statut:'classe',traite_at:new Date().toISOString(),bien:bien||null}).eq('id',favId);
+        if(error)throw new Error('documents créés, mais le fichier d\'origine reste dans la liste : '+error.message);
+        S.facturesAValider=S.facturesAValider.filter(x=>x.id!==favId);
+      }
+      apercu?.destroy();voile.remove();render();
+      alert(`✅ ${parts.length} document(s) créé(s).`);
+    }catch(e){
+      occupe=false;bouton.disabled=false;bouton.textContent='Découper et enregistrer';
+      alert('Erreur — '+e.message+'\n\nLes documents marqués « ✓ Enregistré » ne seront pas recréés si vous recommencez.');
+    }
+  };
+
+  try{
+    const rep=await fetch(url);
+    if(!rep.ok)throw new Error('fichier introuvable ou non autorisé');
+    octets=await rep.arrayBuffer();
+    const pdfjs=await chargerPdfjs();
+    // polices et tables de caracteres : certains PDF ne les embarquent pas
+    const ressources=PDFJS_BASE.replace(/build\/$/,'');
+    apercu=await pdfjs.getDocument({data:octets.slice(0),cMapUrl:ressources+'cmaps/',cMapPacked:true,standardFontDataUrl:ressources+'standard_fonts/'}).promise;
+    nbPages=apercu.numPages;
+    const grille=q('pages');
+    grille.innerHTML='';
+    const voir=new IntersectionObserver(entrees=>entrees.forEach(async e=>{
+      if(!e.isIntersecting)return;
+      voir.unobserve(e.target);
+      try{
+        e.target.prepend(await rendrePage(+e.target.dataset.page,300));
+      }catch(err){console.warn('Aperçu page impossible',err);}
+    }),{root:grille,rootMargin:'400px'});
+    for(let n=1;n<=nbPages;n++){
+      const el=document.createElement('div');
+      el.className='dc-page';el.dataset.page=n;
+      el.innerHTML=`<div class="dc-marques"></div><span class="dc-num">p. ${n}</span><button type="button" class="dc-loupe" title="Agrandir">🔍</button>`;
+      el.querySelector('.dc-loupe').onclick=e=>{e.stopPropagation();agrandir(n);};
+      el.onclick=e=>{
+        const p=parts[active];
+        if(p.fait||occupe)return;
+        const ajouter=!p.pages.has(n);
+        const debut=e.shiftKey&&dernierePage?Math.min(dernierePage,n):n;
+        const fin=e.shiftKey&&dernierePage?Math.max(dernierePage,n):n;
+        for(let i=debut;i<=fin;i++)ajouter?p.pages.add(i):p.pages.delete(i);
+        dernierePage=n;majMarques();
+      };
+      grille.appendChild(el);
+      voir.observe(el);
+    }
+    majMarques();
+    q('valider').disabled=false;
+  }catch(e){
+    q('pages').textContent='Impossible d\'ouvrir ce document : '+e.message;
+  }
+}
 
 function renderFactures(){
   const fmt = n => new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',minimumFractionDigits:2}).format(n||0);
@@ -4601,6 +4855,7 @@ function renderFactures(){
             <td style="font-size:11px;vertical-align:top;padding-top:10px;max-width:160px;word-break:break-word">
               ${f.fichier_nom||'—'}
               ${fileUrl?`<br><a href="${fileUrl}" target="_blank" style="font-size:10px">📄 Ouvrir le fichier</a>`:'<br><span style="color:var(--red);font-size:10px">Fichier indisponible</span>'}
+              ${/\.pdf(\?|$)/i.test(fileUrl||'')?`<br><button type="button" class="btn btn-sm" data-fav-decouper="${f.id}" title="Séparer ce PDF en plusieurs documents" style="font-size:10px;padding:2px 6px;margin-top:3px">✂️ Découper</button>`:''}
               ${favSaisieRapide(f)?`<div class="badge bblue" style="font-size:9px;margin-top:4px;white-space:normal">📱 Saisie rapide${f.categorie?' · '+String(f.categorie).replace(/</g,'&lt;'):''}</div>`:''}
               ${f.erreur_extraction?`<div class="badge bamber" style="font-size:9px;margin-top:4px;white-space:normal" title="${f.erreur_extraction.replace(/"/g,'&quot;')}">⚠ ${f.erreur_extraction}</div>`:''}
             </td>
@@ -13001,7 +13256,7 @@ function bindAll(){
     const documentUrl=favFileUrl(fav);
     // Photo de la saisie rapide : rangee dans drive_url, comme avant, pour que
     // la copie vers le NAS continue de la classer avec la facture.
-    const rapide=favSaisieRapide(fav);
+    const rapide=favFichierLocataires(fav);
     const insertedIds=[];
     for(const part of parts){
       const rec={fournisseur:entreprise,date:dateFacture||new Date().toISOString().slice(0,10),montant_ttc:part.montant,
@@ -13033,6 +13288,7 @@ function bindAll(){
   // "Classer" : le document n'est pas une facture (DPE, diagnostic...) - au
   // lieu de le valider comme depense, on le range dans bien_documents pour le
   // retrouver depuis la fiche du bien (onglet Topologie).
+  document.querySelectorAll('[data-fav-decouper]').forEach(el=>el.onclick=()=>ouvrirDecoupe(el.dataset.favDecouper));
   document.querySelectorAll('[data-fav-classer]').forEach(el=>el.onclick=async()=>{
     const id=el.dataset.favClasser;
     const fav=(S.facturesAValider||[]).find(x=>x.id===id);
