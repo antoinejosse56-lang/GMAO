@@ -902,6 +902,32 @@ function findLogementFiche(bienStr){
   const norm=normBienSep(bienStr);
   return (S.logementFiches||[]).find(f=>normBienSep(f.bien)===norm);
 }
+// Fin de validite d'un DPE. Pour l'habitation, les DPE d'avant la reforme de
+// juillet 2021 se sont perimes plus tot (2013-2017 : 31/12/2022 ; 2018 a juin
+// 2021 : 31/12/2024). Sinon (dont les locaux) : 10 ans.
+function dpeFin(dateStr,estLocal){
+  if(!dateStr)return null;
+  if(!estLocal){
+    if(dateStr>='2013-01-01'&&dateStr<'2018-01-01')return '2022-12-31';
+    if(dateStr>='2018-01-01'&&dateStr<='2021-06-30')return '2024-12-31';
+  }
+  const d=new Date(dateStr+'T12:00:00Z');d.setUTCFullYear(d.getUTCFullYear()+10);d.setUTCDate(d.getUTCDate()-1);
+  return d.toISOString().slice(0,10);
+}
+// Ligne "DPE" affichee sur les fiches de logement.
+function dpeLigne(f){
+  if(!f)return '';
+  const p=[];
+  if(f.dpe_classe)p.push(`<strong>${f.dpe_classe}</strong>${f.dpe_conso!=null?' ('+f.dpe_conso+' kWh/m²/an)':''}`);
+  if(f.ges_classe)p.push(`GES ${f.ges_classe}${f.ges_emission!=null?' ('+f.ges_emission+' kg CO₂)':''}`);
+  const fin=dpeFin(f.dpe_date,/local/i.test(f.type_logement||''));
+  if(fin){
+    p.push(fin<new Date().toISOString().slice(0,10)
+      ?`<span style="color:var(--red);font-weight:600">du ${dateLabel(f.dpe_date)}, expiré depuis le ${dateLabel(fin)}</span> (à refaire au prochain changement de locataire)`
+      :`du ${dateLabel(f.dpe_date)}, valable jusqu'au ${dateLabel(fin)}`);
+  }
+  return 'DPE : '+(p.join(' · ')||'—')+(f.dpe_remarque?`<div style="font-size:11px;color:var(--text2)">${f.dpe_remarque.replace(/</g,'&lt;')}</div>`:'<br>');
+}
 // Regroupe tous les documents d'un bien (bien_documents + bail/diagnostics
 // references par chaque locataire successif dans tenants.bail_data) en 3
 // ensembles coherents, utilises a l'identique par la Topologie
@@ -3477,6 +3503,7 @@ function renderTopology(){
           ${logFiche.type_logement?logFiche.type_logement+' · ':''}${logFiche.type_habitat||'—'} · ${logFiche.regime||'—'} · Construit : ${logFiche.periode_construction||'—'}<br>
           ${logFiche.surface?logFiche.surface+' m²':'Surface —'} · ${logFiche.nb_pieces||'—'} pièce(s) · Chauffage ${logFiche.chauffage||'—'} · Eau chaude ${logFiche.eau_chaude||'—'}<br>
           Gaz : ${logFiche.gaz_present===true?'Oui':logFiche.gaz_present===false?'Non (diag. gaz non requis)':'Inconnu'}<br>
+          ${dpeLigne(logFiche)}
           ${logFiche.annexes?'Annexes : '+logFiche.annexes+'<br>':''}
           ${logFiche.equipements?'Équipements : '+logFiche.equipements+'<br>':''}
           ${logFiche.parties_communes?'Parties communes : '+logFiche.parties_communes+'<br>':''}
@@ -8852,7 +8879,8 @@ function renderModal(){
       ${logFicheD.adresse||t.logement}${logFicheD.appt?', '+logFicheD.appt:''}${logFicheD.etage?' · '+logFicheD.etage:''}<br>
       ${logFicheD.type_logement?logFicheD.type_logement+' · ':''}${logFicheD.type_habitat||'—'} · ${logFicheD.regime||'—'}<br>
       ${logFicheD.surface?logFicheD.surface+' m²':'Surface —'} · ${logFicheD.nb_pieces||'—'} pièce(s) · Chauffage ${logFicheD.chauffage||'—'} · Eau chaude ${logFicheD.eau_chaude||'—'}<br>
-      Gaz : ${logFicheD.gaz_present===true?'Oui':logFicheD.gaz_present===false?'Non':'Inconnu'}
+      Gaz : ${logFicheD.gaz_present===true?'Oui':logFicheD.gaz_present===false?'Non':'Inconnu'}<br>
+      ${dpeLigne(logFicheD)}
     </div>
     <button type="button" class="btn btn-sm" style="margin-bottom:6px" data-edit-logement-fiche="${(t.logement||'').replace(/"/g,'&quot;')}">✎ Modifier</button>`}
 
@@ -8913,6 +8941,7 @@ function renderModal(){
       ${logFicheB.type_logement?logFicheB.type_logement+' · ':''}${logFicheB.type_habitat||'—'} · ${logFicheB.regime||'—'} · Construit : ${logFicheB.periode_construction||'—'}<br>
       ${logFicheB.surface?logFicheB.surface+' m²':'Surface —'} · ${logFicheB.nb_pieces||'—'} pièce(s) · Chauffage ${logFicheB.chauffage||'—'} · Eau chaude ${logFicheB.eau_chaude||'—'}
       ${logFicheB.annexes?'<br>Annexes : '+logFicheB.annexes:''}
+      <br>${dpeLigne(logFicheB)}
     </div>
     <button type="button" class="btn btn-sm" style="margin-bottom:6px" data-edit-logement-fiche="${(t.logement||'').replace(/"/g,'&quot;')}">✎ Modifier depuis la fiche du bien</button>`}
 
@@ -9479,6 +9508,22 @@ function renderModal(){
       <option value="false" ${f.gaz_present===false?'selected':''}>Non — pas d'installation gaz</option>
     </select>
     <div style="font-size:11px;color:var(--text2);margin-top:3px">Si "Non", le diagnostic gaz ne sera plus demandé pour ce logement.</div>
+    </div>
+    <div class="g2c">
+      <div class="form-group"><label>DPE — classe énergie</label><select id="lf-dpe-classe">
+        ${['','A','B','C','D','E','F','G'].map(c=>`<option value="${c}" ${(f.dpe_classe||'')===c?'selected':''}>${c||'—'}</option>`).join('')}
+      </select></div>
+      <div class="form-group"><label>Consommation (kWh/m²/an)</label><input id="lf-dpe-conso" type="number" value="${f.dpe_conso??''}"></div>
+    </div>
+    <div class="g2c">
+      <div class="form-group"><label>Classe climat (GES)</label><select id="lf-ges-classe">
+        ${['','A','B','C','D','E','F','G'].map(c=>`<option value="${c}" ${(f.ges_classe||'')===c?'selected':''}>${c||'—'}</option>`).join('')}
+      </select></div>
+      <div class="form-group"><label>Émissions (kg CO₂/m²/an)</label><input id="lf-ges-emission" type="number" value="${f.ges_emission??''}"></div>
+    </div>
+    <div class="g2c">
+      <div class="form-group"><label>Date du DPE</label><input id="lf-dpe-date" type="date" value="${f.dpe_date||''}"></div>
+      <div class="form-group"><label>Remarque DPE</label><input id="lf-dpe-remarque" value="${(f.dpe_remarque||'').replace(/"/g,'&quot;')}" placeholder="N° ADEME, non requis..."></div>
     </div>
     <div class="form-group"><label>Équipements du logement</label><input id="lf-equipements" value="${f.equipements||''}" placeholder="Cuisine équipée, ballon eau chaude, VMC..."></div>
     <div class="form-group"><label>Parties/équipements communs de l'immeuble</label><input id="lf-parties-communes" value="${f.parties_communes||''}" placeholder="Ascenseur, local poubelle, garage à vélo..."></div>
@@ -10961,6 +11006,9 @@ async function saveModal(){
       chauffage:qv('lf-chauffage'),eau_chaude:qv('lf-eau-chaude'),
       gaz_present:qv('lf-gaz-present')===''?null:qv('lf-gaz-present')==='true',
       equipements:qv('lf-equipements'),parties_communes:qv('lf-parties-communes'),tic:qv('lf-tic'),
+      dpe_classe:qv('lf-dpe-classe')||null,ges_classe:qv('lf-ges-classe')||null,
+      dpe_conso:qv('lf-dpe-conso')===''?null:parseFloat(qv('lf-dpe-conso')),ges_emission:qv('lf-ges-emission')===''?null:parseFloat(qv('lf-ges-emission')),
+      dpe_date:qv('lf-dpe-date')||null,dpe_remarque:qv('lf-dpe-remarque')||null,
       updated_at:new Date().toISOString(),
     };
     const{data,error}=await sb.from('logement_fiches').upsert(rec,{onConflict:'bien'}).select().single();
