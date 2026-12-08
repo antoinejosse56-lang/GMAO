@@ -960,10 +960,12 @@ function documentsASigner(t){
   const liste=[],vus=new Set();
   const ajouter=(titre,url,coche)=>{if(url&&!vus.has(url)){vus.add(url);liste.push({titre,url,coche});}};
   const{currentDiagEntries,otherDocs}=getBienDocumentSections(t.logement);
-  currentDiagEntries.forEach(e=>ajouter(e.label+(e.doc.date?' du '+dateLabel(e.doc.date):'')+(e.expired?' (échu)':''),e.doc.document_url,!e.expired));
+  // Non coches par defaut : les termites (hors dossier de location) et le gaz d'un logement sans gaz.
+  const sansGaz=findLogementFiche(t.logement)?.gaz_present===false;
+  currentDiagEntries.forEach(e=>ajouter(e.label+(e.doc.date?' du '+dateLabel(e.doc.date):'')+(e.expired?' (échu)':''),e.doc.document_url,!e.expired&&e.key!=='termites'&&!(sansGaz&&e.key==='gaz')));
   const edls=(S.logementEdl||[]).filter(e=>e.tenant_id===t.id&&e.pdf_url).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
   edls.forEach((e,i)=>ajouter('État des lieux '+(e.type==='sortie'?'de sortie':"d'entrée")+(e.date?' du '+dateLabel(e.date):''),e.pdf_url,i===0));
-  ajouter('État des lieux',t.edl_url,!edls.length);
+  ajouter('État des lieux',t.edl_url,!edls.length&&!edlPdfASigner(t));
   otherDocs.filter(d=>/diagnosti|état des lieux/i.test(d.type||'')).forEach(d=>ajouter(d.type+(d.date?' du '+dateLabel(d.date):''),d.document_url,false));
   return liste;
 }
@@ -1007,6 +1009,7 @@ function signaturesHtml(t){
       <div style="display:flex;gap:6px;flex-wrap:wrap">
         <button type="button" class="btn btn-sm" data-constats-demande="${t.id}">📷 Demander les défauts au locataire</button>
         ${aUnEdl?`<button type="button" class="btn btn-sm" data-complement-edl="${t.id}">➕ Complément d'état des lieux</button>`:''}
+        ${edlPdfASigner(t)?`<button type="button" class="btn btn-sm" data-edl-pdf="${t.id}">🏠 Faire signer l'état des lieux (PDF)</button>`:''}
         <button type="button" class="btn btn-sm btn-p" data-signature-nouvelle="${t.id}">Faire signer des documents</button>
       </div>
     </div>
@@ -1347,6 +1350,29 @@ async function envoyerEdlDistance(t){
   return resultats;
 }
 
+// ── Etat des lieux deja etabli (PDF de la fiche) envoye a signer par les deux parties ──
+// Propose tant qu'aucun etat des lieux n'a ete saisi dans l'application ni signe a distance.
+const edlPdfASigner=t=>!!t.edl_url&&!(S.logementEdl||[]).some(e=>e.tenant_id===t.id)
+  &&!(S.signatures||[]).some(s=>s.tenant_id===t.id&&s.type_acte==='edl'&&s.finalise_le&&!s.annule_le);
+async function envoyerEdlPdf(t){
+  const signataires=signatairesDistance(t,'edlpdf','Antoine JOSSE',t.nom,document.getElementById('edlpdf-mail-locataire')?.value.trim()||'')
+    .filter(s=>s.role!=='colocataire'||s.nom);
+  verifierSignataires(signataires);
+  if(!confirm("Envoyer l'état des lieux à signer à : "+signataires.map(s=>s.nom+' ('+s.email+')').join(', ')+' ?'))return null;
+  const r=await fetch(t.edl_url);
+  if(!r.ok)throw new Error("L'état des lieux enregistré n'a pas pu être lu, réessayez.");
+  const octets=await r.arrayBuffer();
+  const pdf=await PDFLib.PDFDocument.load(octets,{ignoreEncryption:true,updateMetadata:false});
+  // Un PDF prepare pour la signature indique ou poser chaque signature ; sinon elles sont sur la page ajoutee a la fin.
+  const note=String(pdf.getKeywords()||'').match(/gmao-cases:(\{.*\})/);
+  if(note){
+    const cases=JSON.parse(note[1]);
+    signataires.forEach(s=>{if(cases[s.role])s.cases={signature:cases[s.role]};});
+  }
+  return envoyerActe({tenant:t,type:'edl',reference:null,titre:"État des lieux d'entrée — "+(t.logement||t.nom),
+    octets,chemin:'edl/'+t.id+'/a_signer_'+Date.now()+'.pdf',signataires});
+}
+
 // ── Complement d'etat des lieux (constats et photos ajoutes) ──
 // Photo reduite avant d'entrer dans le PDF (les photos de telephone pesent plusieurs Mo).
 async function reduirePhoto(fichier){
@@ -1566,6 +1592,22 @@ function lierSignatures(){
     if(!t)return;
     S.modal={type:'signature-form',tenant:t,docs:documentsASigner(t),gens:signatairesProposes(t)};render();
   });
+  document.querySelectorAll('[data-edl-pdf]').forEach(el=>el.onclick=()=>{
+    const t=S.tenants.find(x=>x.id===el.dataset.edlPdf);
+    if(!t)return;
+    S.modal={type:'edl-pdf',tenant:t};render();
+  });
+  const envoiPdf=document.getElementById('edlpdf-envoyer');
+  if(envoiPdf)envoiPdf.onclick=async()=>{
+    const t=S.modal.tenant;
+    envoiPdf.disabled=true;envoiPdf.textContent='Envoi…';
+    try{
+      const r=await envoyerEdlPdf(t);
+      if(!r){envoiPdf.disabled=false;envoiPdf.textContent='✉️ Envoyer à signer';return;}
+      alert(bilanEnvoi(r));
+      await revenir(t);
+    }catch(e){alert('Erreur : '+e.message);envoiPdf.disabled=false;envoiPdf.textContent='✉️ Envoyer à signer';}
+  };
   document.querySelectorAll('[data-complement-edl]').forEach(el=>el.onclick=()=>{
     const t=S.tenants.find(x=>x.id===el.dataset.complementEdl);
     if(!t)return;
@@ -10201,6 +10243,17 @@ function renderModal(){
     </div>`).join('')}
     <div style="font-size:11px;color:var(--text2);margin-bottom:10px">Le mail part de la part de ${expediteurSignature(t.logement).name}. Chaque personne reçoit son propre lien, valable 30 jours. Chaque page est paraphée, puis le signataire écrit « Lu et approuvé » et signe. Cela atteste la lecture : pour un bail, un état des lieux ou une caution, utilisez l'envoi à signer depuis leur formulaire.</div>
     <div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn" id="mc2">Annuler</button><button type="button" class="btn btn-p" id="signature-envoyer" ${!m.docs.length?'disabled':''}>Envoyer le mail</button></div>`;
+  }
+
+  if(m.type==='edl-pdf'){
+    const t=m.tenant;
+    const exp=expediteurSignature(t.logement);
+    html=`${mhd("🏠 Faire signer l'état des lieux — "+escSig(t.nom))}
+    <a href="${t.edl_url}" target="_blank" class="btn" style="display:block;text-align:center;text-decoration:none;margin-bottom:12px">👁 Vérifier le document avant l'envoi</a>
+    ${champsMails([{id:'edlpdf-mail-bailleur',label:'bailleur (vous)',valeur:exp.email},{id:'edlpdf-mail-locataire',label:'locataire',valeur:t.email||''},
+      ...(t.colocataires||[]).map((c,i)=>({id:'edlpdf-mail-coloc-'+i,label:c.nom||'co-preneur',valeur:dernierMail(t,'colocataire',c.nom)}))])}
+    <div style="font-size:11px;color:var(--text2);margin-bottom:10px">Le mail part de la part de ${exp.name}. Vous et le locataire recevez chacun un lien pour parapher et signer. Le document signé est rangé dans la fiche après la dernière signature.</div>
+    <div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn" id="mc2">Annuler</button><button type="button" class="btn btn-p" id="edlpdf-envoyer">✉️ Envoyer à signer</button></div>`;
   }
 
   if(m.type==='edl-complement'){
