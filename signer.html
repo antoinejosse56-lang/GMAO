@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
+<title>Signature de documents</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;background:#f5f5f3;color:#1a1a1a;line-height:1.5}
+  main{max-width:560px;margin:0 auto;padding:16px}
+  .carte{background:#fff;border:1px solid #e5e5e0;border-radius:12px;padding:18px;margin-bottom:12px}
+  h1{font-size:19px;margin:0 0 6px}
+  h2{font-size:15px;margin:0 0 10px}
+  .gris{color:#6b6b68;font-size:13px}
+  button,.bouton{display:block;width:100%;border:1px solid #1D9E75;background:#1D9E75;color:#fff;border-radius:10px;padding:13px;font-size:15px;font-weight:600;text-align:center;text-decoration:none;cursor:pointer}
+  button.secondaire{background:#fff;color:#1a1a1a;border-color:#d0d0ca}
+  button:disabled{opacity:.45;cursor:default}
+  input[type=text]{width:100%;font-size:26px;letter-spacing:8px;text-align:center;padding:10px;border:1px solid #d0d0ca;border-radius:10px;margin-bottom:10px}
+  .doc{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:10px 0;border-bottom:1px solid #eee}
+  .doc a{flex:0 0 auto;border:1px solid #185FA5;color:#185FA5;border-radius:8px;padding:8px 16px;text-decoration:none;font-weight:600;font-size:14px}
+  .lu{color:#0F6E56;font-size:12px}
+  label.case{display:flex;gap:10px;align-items:flex-start;margin:14px 0;font-size:14px}
+  label.case input{width:22px;height:22px;flex:0 0 auto}
+  canvas{width:100%;height:180px;border:1.5px dashed #b0b0aa;border-radius:10px;background:#fff;touch-action:none;display:block}
+  .erreur{background:#FCEBEB;color:#A32D2D;border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:12px}
+  .ok{background:#E1F5EE;color:#0F6E56;border-radius:10px;padding:14px;font-weight:600}
+</style>
+</head>
+<body>
+<main>
+  <div id="erreur" class="erreur" role="alert" hidden></div>
+  <div id="page"><div class="carte gris">Chargement…</div></div>
+</main>
+<script>
+const API='https://jbiphusmneoccarwkucq.supabase.co/functions/v1/signature';
+const jeton=location.hash.slice(1);
+const CLE='signature:'+jeton.slice(0,16);
+const page=document.getElementById('page');
+const boiteErreur=document.getElementById('erreur');
+let info=null,dossier=null,file=Promise.resolve();
+
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function erreur(message){boiteErreur.textContent=message||'';boiteErreur.hidden=!message;if(message)window.scrollTo(0,0);}
+async function appel(action,donnees){
+  let r;
+  try{r=await fetch(API,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,token:jeton,...donnees})});}
+  catch(e){throw Object.assign(new Error('Pas de connexion : réessayez.'),{status:0});}
+  const corps=await r.json().catch(()=>({}));
+  if(!r.ok)throw Object.assign(new Error(corps.erreur||'Une erreur est survenue.'),{status:r.status});
+  return corps;
+}
+const entete=()=>`<div class="carte"><h1>Documents à lire et signer</h1>
+  <div>Bonjour <strong>${esc(info.nom)}</strong>,</div>
+  <div class="gris">${esc(info.bailleur)} vous remet les documents du logement ${esc(info.logement)}${info.role==='garant'?' (en tant que garant)':''}.</div></div>`;
+
+function ecranAccueil(){
+  page.innerHTML=entete()+`<div class="carte"><h2>Documents</h2><ul>${info.documents.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>
+    <div class="gris" style="margin-bottom:12px">Pour les ouvrir, un code va être envoyé à ${esc(info.email)}.</div>
+    <button id="demander">Recevoir mon code</button></div>`;
+  document.getElementById('demander').onclick=demanderCode;
+}
+async function demanderCode(e){
+  e.target.disabled=true;erreur('');
+  try{await appel('code');ecranCode();}
+  catch(x){erreur(x.message);if(x.status===429)ecranCode();else e.target.disabled=false;}
+}
+function ecranCode(){
+  page.innerHTML=entete()+`<div class="carte"><h2>Saisissez le code reçu par mail</h2>
+    <div class="gris" style="margin-bottom:10px">Envoyé à ${esc(info.email)}. Pensez à regarder les courriers indésirables.</div>
+    <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="Code à 6 chiffres">
+    <button id="valider">Ouvrir les documents</button>
+    <button id="renvoyer" class="secondaire" style="margin-top:8px">Recevoir un nouveau code</button></div>`;
+  document.getElementById('renvoyer').onclick=demanderCode;
+  document.getElementById('valider').onclick=async e=>{
+    const code=document.getElementById('code').value.trim();
+    if(!/^\d{6}$/.test(code)){erreur('Le code comporte 6 chiffres.');return;}
+    e.target.disabled=true;erreur('');
+    try{dossier=await appel('ouvrir',{code});garder();ecranSignature();}
+    catch(x){erreur(x.message);e.target.disabled=false;}
+  };
+}
+function garder(){try{sessionStorage.setItem(CLE,JSON.stringify(dossier));}catch(e){}}
+function oublier(){dossier=null;try{sessionStorage.removeItem(CLE);}catch(e){}}
+
+function ecranSignature(){
+  page.innerHTML=entete()+`<div class="carte"><h2>1. Lisez chaque document</h2>
+    ${dossier.documents.map((d,i)=>`<div class="doc"><div>${esc(d.titre)}<div class="lu" id="lu-${i}">${d.consulte?'✓ Ouvert':''}</div></div>
+      <a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer" data-i="${i}">Ouvrir</a></div>`).join('')}</div>
+    <div class="carte"><h2>2. Signez</h2>
+    <label class="case"><input type="checkbox" id="coche"><span>Je reconnais avoir reçu les documents ci-dessus et en avoir pris connaissance.</span></label>
+    <div class="gris" style="margin-bottom:6px">Signez avec le doigt (ou la souris) dans le cadre :</div>
+    <canvas id="dessin" aria-label="Zone de signature"></canvas>
+    <button id="effacer" class="secondaire" style="margin:8px 0">Effacer</button>
+    <button id="signer" disabled>Signer</button>
+    <div class="gris" id="manque" style="margin-top:8px"></div></div>`;
+
+  const canvas=document.getElementById('dessin'),ctx=canvas.getContext('2d');
+  const ratio=Math.min(window.devicePixelRatio||1,2);
+  canvas.width=Math.round(canvas.clientWidth*ratio);canvas.height=Math.round(canvas.clientHeight*ratio);
+  ctx.scale(ratio,ratio);ctx.lineWidth=2.2;ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#0b1f4d';
+  let trace=false,points=0;
+  const pos=e=>{const r=canvas.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top];};
+  canvas.onpointerdown=e=>{trace=true;canvas.setPointerCapture(e.pointerId);ctx.beginPath();ctx.moveTo(...pos(e));};
+  canvas.onpointermove=e=>{if(!trace)return;ctx.lineTo(...pos(e));ctx.stroke();points++;};
+  canvas.onpointerup=canvas.onpointercancel=()=>{trace=false;verifier();};
+  document.getElementById('effacer').onclick=()=>{ctx.clearRect(0,0,canvas.width,canvas.height);points=0;verifier();};
+  document.getElementById('coche').onchange=verifier;
+
+  function verifier(){
+    const manque=[];
+    if(!dossier.documents.every(d=>d.consulte))manque.push('ouvrir chaque document');
+    if(!document.getElementById('coche').checked)manque.push('cocher la case');
+    if(points<12)manque.push('signer dans le cadre');
+    document.getElementById('signer').disabled=manque.length>0;
+    document.getElementById('manque').textContent=manque.length?'Il reste à : '+manque.join(', ')+'.':'';
+  }
+  document.querySelectorAll('[data-i]').forEach(a=>a.addEventListener('click',()=>{
+    const i=Number(a.dataset.i);
+    // Les consultations sont enregistrees l'une apres l'autre.
+    file=file.then(()=>appel('consulte',{session:dossier.session,i})).then(()=>{
+      dossier.documents[i].consulte=true;garder();
+      document.getElementById('lu-'+i).textContent='✓ Ouvert';verifier();
+    }).catch(surEchec);
+  }));
+  document.getElementById('signer').onclick=async e=>{
+    e.target.disabled=true;e.target.textContent='Enregistrement…';erreur('');
+    // Image reduite : suffisante pour l'attestation et legere a envoyer.
+    const reduit=document.createElement('canvas');
+    reduit.width=600;reduit.height=Math.round(600*canvas.height/canvas.width);
+    reduit.getContext('2d').drawImage(canvas,0,0,reduit.width,reduit.height);
+    try{
+      await file;
+      const r=await appel('signer',{session:dossier.session,lu:true,signature:reduit.toDataURL('image/png')});
+      oublier();
+      page.innerHTML=entete()+`<div class="carte"><div class="ok">✓ Votre signature est enregistrée.</div>
+        <p class="gris">${r.copie?'Votre attestation vous a été envoyée par mail.':'Demandez votre attestation à votre bailleur.'} Vous pouvez fermer cette page.</p></div>`;
+    }catch(x){e.target.textContent='Signer';e.target.disabled=false;surEchec(x);}
+  };
+  verifier();
+}
+function surEchec(x){
+  if(x.status===401){oublier();ecranAccueil();}
+  erreur(x.message);
+}
+
+(async()=>{
+  if(!jeton){page.innerHTML='';erreur('Lien incomplet : ouvrez le lien reçu par mail.');return;}
+  try{
+    info=await appel('voir');
+    if(info.signe_le){oublier();page.innerHTML=entete()+`<div class="carte"><div class="ok">✓ Documents signés le ${esc(info.signe_le)}.</div></div>`;return;}
+    try{dossier=JSON.parse(sessionStorage.getItem(CLE));}catch(e){dossier=null;}
+    if(dossier?.session)ecranSignature();else ecranAccueil();
+  }catch(x){page.innerHTML='';erreur(x.message);}
+})();
+window.addEventListener('hashchange',()=>location.reload());
+</script>
+</body>
+</html>

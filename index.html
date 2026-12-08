@@ -902,6 +902,111 @@ function findLogementFiche(bienStr){
   const norm=normBienSep(bienStr);
   return (S.logementFiches||[]).find(f=>normBienSep(f.bien)===norm);
 }
+// ── Signature electronique des documents (page publique signer.html) ──
+// Reservee a l'administrateur ; la fonction serveur "signature" envoie les mails.
+async function chargerSignatures(){
+  const r=await sb.from('signature_demandes')
+    .select('id,tenant_id,role,nom,email,documents,envoye_le,ouvert_le,signe_le,annule_le,expire_le,attestation_url,cree_le')
+    .order('cree_le',{ascending:false});
+  S.signatures=r.error?[]:(r.data||[]);
+}
+async function appelSignature(corps){
+  const jeton=await window.GMAOSession?.jeton();
+  if(!jeton)throw new Error('Reconnectez-vous.');
+  const r=await fetch(SUPABASE_URL+'/functions/v1/signature',{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+jeton},body:JSON.stringify(corps)});
+  const rep=await r.json().catch(()=>({}));
+  if(!r.ok)throw new Error(rep.erreur||'Erreur '+r.status);
+  return rep;
+}
+// Meme regle que pour les baux : SAVADUR pour Dubail, sinon en nom propre.
+function expediteurSignature(logement){
+  return dubailFilter(logement||'')?{name:'J&A SAVADUR',email:'savadur56@gmail.com'}:{name:'Antoine JOSSE',email:ALERT_EMAIL};
+}
+// Diagnostics, ERP et etats des lieux proposes a la signature d'un locataire.
+function documentsASigner(t){
+  const liste=[],vus=new Set();
+  const ajouter=(titre,url,coche)=>{if(url&&!vus.has(url)){vus.add(url);liste.push({titre,url,coche});}};
+  const{currentDiagEntries,otherDocs}=getBienDocumentSections(t.logement);
+  currentDiagEntries.forEach(e=>ajouter(e.label+(e.doc.date?' du '+dateLabel(e.doc.date):'')+(e.expired?' (échu)':''),e.doc.document_url,!e.expired));
+  const edls=(S.logementEdl||[]).filter(e=>e.tenant_id===t.id&&e.pdf_url).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+  edls.forEach((e,i)=>ajouter('État des lieux '+(e.type==='sortie'?'de sortie':"d'entrée")+(e.date?' du '+dateLabel(e.date):''),e.pdf_url,i===0));
+  ajouter('État des lieux',t.edl_url,!edls.length);
+  otherDocs.filter(d=>/diagnosti|état des lieux/i.test(d.type||'')).forEach(d=>ajouter(d.type+(d.date?' du '+dateLabel(d.date):''),d.document_url,false));
+  return liste;
+}
+function signatairesProposes(t){
+  const dernier=(role,nom)=>(S.signatures||[]).find(s=>s.tenant_id===t.id&&s.role===role&&(!nom||s.nom===nom));
+  const garant=dernier('garant');
+  return [
+    {role:'locataire',nom:t.nom||'',email:t.email||'',coche:true},
+    ...(Array.isArray(t.colocataires)?t.colocataires:[]).filter(c=>c?.nom).map(c=>({role:'colocataire',nom:c.nom,email:dernier('colocataire',c.nom)?.email||'',coche:false})),
+    {role:'garant',nom:t.garant_nom||garant?.nom||'',email:garant?.email||'',coche:!!(t.garant_nom&&garant?.email)},
+  ];
+}
+function signaturesHtml(t){
+  const lignes=(S.signatures||[]).filter(s=>s.tenant_id===t.id);
+  return `<div class="card" style="padding:12px;margin-top:10px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
+      <div class="sec" style="margin:0">✍️ Signature des documents</div>
+      <button type="button" class="btn btn-sm btn-p" data-signature-nouvelle="${t.id}">Faire signer</button>
+    </div>
+    ${lignes.map(s=>{
+      const expire=!s.signe_le&&new Date(s.expire_le)<new Date();
+      const etat=s.signe_le?`<span style="color:var(--green-text)">✓ Signé le ${dateLabel(s.signe_le)}</span>`
+        :s.annule_le?'Annulée'
+        :!s.envoye_le?'<span style="color:var(--red)">Mail non parti</span>'
+        :expire?'<span style="color:var(--red)">Lien expiré</span>'
+        :`Envoyé le ${dateLabel(s.envoye_le)} · ${s.ouvert_le?'ouvert, pas encore signé':'pas encore ouvert'}`;
+      return `<div class="row">
+        <div class="fg"><div class="fgs" style="font-size:12px">${escSig(s.nom)} <span style="color:var(--text2)">(${s.role})</span></div>
+          <div class="fgsub">${etat} · ${(s.documents||[]).length} document(s)</div></div>
+        ${s.attestation_url?`<a href="${s.attestation_url}" target="_blank" class="btn btn-sm">👁 Attestation</a>`:''}
+        ${!s.signe_le&&!s.annule_le?`<button type="button" class="btn btn-sm" data-signature-relancer="${s.id}">Relancer</button>
+          <button type="button" class="btn btn-d btn-sm" data-signature-annuler="${s.id}" title="Annuler la demande">✕</button>`:''}
+      </div>`;
+    }).join('')}
+    ${!lignes.length?'<div style="font-size:11px;color:var(--text2)">Aucune demande envoyée.</div>':''}
+  </div>`;
+}
+function escSig(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+function lierSignatures(){
+  document.querySelectorAll('[data-signature-nouvelle]').forEach(el=>el.onclick=()=>{
+    const t=S.tenants.find(x=>x.id===el.dataset.signatureNouvelle);
+    if(!t)return;
+    S.modal={type:'signature-form',tenant:t,docs:documentsASigner(t),gens:signatairesProposes(t)};render();
+  });
+  const agir=(attribut,action,question,fait)=>document.querySelectorAll('['+attribut+']').forEach(el=>el.onclick=async()=>{
+    if(!confirm(question))return;
+    el.disabled=true;
+    try{await appelSignature({action,id:el.getAttribute(attribut)});if(fait)alert(fait);}
+    catch(e){alert('Erreur : '+e.message);}
+    await chargerSignatures();render();
+  });
+  agir('data-signature-relancer','relancer','Renvoyer le mail avec un nouveau lien ?','✓ Mail renvoyé');
+  agir('data-signature-annuler','annuler','Annuler cette demande de signature ?');
+  const bouton=document.getElementById('signature-envoyer');
+  if(bouton)bouton.onclick=async()=>{
+    const m=S.modal;
+    const documents=[...document.querySelectorAll('[data-sig-doc]')].filter(c=>c.checked).map(c=>m.docs[Number(c.dataset.sigDoc)]).map(d=>({titre:d.titre,url:d.url}));
+    const signataires=[...document.querySelectorAll('[data-sig-qui]')].filter(c=>c.checked).map(c=>{
+      const i=c.dataset.sigQui;
+      return {role:m.gens[Number(i)].role,nom:document.getElementById('sig-nom-'+i).value.trim(),email:document.getElementById('sig-mail-'+i).value.trim()};
+    });
+    if(!documents.length){alert('Cochez au moins un document.');return;}
+    if(!signataires.length){alert('Cochez au moins un signataire.');return;}
+    const incomplet=signataires.find(s=>!s.nom||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email));
+    if(incomplet){alert('Renseignez le nom et une adresse mail correcte pour le '+incomplet.role+'.');return;}
+    if(!confirm('Envoyer '+documents.length+' document(s) à : '+signataires.map(s=>s.nom+' ('+s.email+')').join(', ')+' ?'))return;
+    bouton.disabled=true;bouton.textContent='Envoi…';
+    try{
+      const r=await appelSignature({action:'creer',tenant_id:m.tenant.id,documents,signataires,expediteur:expediteurSignature(m.tenant.logement)});
+      const rates=r.resultats.filter(x=>!x.envoye);
+      alert(rates.length?'Mail non parti pour : '+rates.map(x=>x.nom+' — '+x.erreur).join(' ; '):'✓ Mail envoyé à '+r.resultats.map(x=>x.nom).join(', '));
+      await chargerSignatures();
+      S.modal={type:'field-documents',tenant:m.tenant};render();
+    }catch(e){alert('Erreur : '+e.message);bouton.disabled=false;bouton.textContent='Envoyer le mail';}
+  };
+}
 // Valeur estimee d'un bien (table biens_valeurs, reservee a l'administrateur).
 function findBienValeur(bienStr){
   const norm=normBienSep(bienStr);
@@ -1463,6 +1568,7 @@ async function loadAll() {
     // Valeur estimee des biens : la base ne la rend qu'a l'administrateur.
     const valRes = await sb.from('biens_valeurs').select('*');
     S.biensValeurs = valRes.error ? [] : (valRes.data || []);
+    await chargerSignatures();
     if (logEdlRes?.error) console.warn('Table logement_edl non disponible:', logEdlRes.error.message);
     S.logementEdl = logEdlRes?.error ? [] : (logEdlRes?.data || []);
     if (vehiculeRelevesRes?.error) console.warn('Table vehicule_releves non disponible:', vehiculeRelevesRes.error.message);
@@ -8874,6 +8980,22 @@ function renderModal(){
     ${mf}`;
   }
 
+  if(m.type==='signature-form'){
+    const t=m.tenant;
+    html=`${mhd('✍️ Faire signer — '+escSig(t.nom))}
+    <div class="sec" style="margin-bottom:6px">Documents</div>
+    ${m.docs.map((d,i)=>`<label style="display:flex;gap:8px;align-items:flex-start;font-size:13px;margin-bottom:6px;text-transform:none"><input type="checkbox" data-sig-doc="${i}" ${d.coche?'checked':''} style="width:auto;margin-top:3px"><span>${escSig(d.titre)}</span></label>`).join('')}
+    ${!m.docs.length?'<div class="alert-r">Aucun diagnostic, ERP ou état des lieux enregistré pour ce logement.</div>':''}
+    <div class="sec" style="margin:14px 0 6px">Signataires</div>
+    ${m.gens.map((g,i)=>`<div style="border:0.5px solid var(--border2);border-radius:var(--radius);padding:10px;margin-bottom:8px">
+      <label style="display:flex;gap:8px;align-items:center;font-size:13px;margin-bottom:6px;text-transform:none"><input type="checkbox" data-sig-qui="${i}" ${g.coche?'checked':''} style="width:auto"><strong>${g.role[0].toUpperCase()+g.role.slice(1)}</strong></label>
+      <div class="g2c"><div class="form-group"><label>Nom</label><input id="sig-nom-${i}" value="${escSig(g.nom)}"></div>
+      <div class="form-group"><label>Adresse mail</label><input id="sig-mail-${i}" type="email" value="${escSig(g.email)}"></div></div>
+    </div>`).join('')}
+    <div style="font-size:11px;color:var(--text2);margin-bottom:10px">Le mail part de la part de ${expediteurSignature(t.logement).name}. Chaque personne reçoit son propre lien, valable 30 jours. La signature atteste la lecture : elle ne remplace pas la signature d'un bail ni un acte de caution.</div>
+    <div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn" id="mc2">Annuler</button><button type="button" class="btn btn-p" id="signature-envoyer" ${!m.docs.length?'disabled':''}>Envoyer le mail</button></div>`;
+  }
+
   if(m.type==='field-documents'){
     // Version autonome des cartes "Fiche du logement" + "Diagnostics" de
     // topoAssetPanel (Topologie), pour y acceder depuis le mode terrain sans
@@ -8899,6 +9021,8 @@ function renderModal(){
     <button type="button" class="btn btn-sm" style="margin-bottom:6px" data-edit-logement-fiche="${(t.logement||'').replace(/"/g,'&quot;')}">✎ Modifier</button>`}
 
     ${t.logement?bienDocumentSectionsHtml(t.logement,true):''}
+
+    ${isAdmin()?signaturesHtml(t):''}
 
     <div class="sec" style="margin-top:16px;margin-bottom:8px">📎 Pièces justificatives <span style="font-size:11px;color:var(--text2);text-transform:none;font-weight:400">(identité, fiche de salaire, et autres — locataire(s) et garant, plusieurs documents possibles)</span></div>
     <div id="identite-photos-list" style="margin-bottom:6px">
@@ -12855,11 +12979,14 @@ function bindAll(){
   document.querySelectorAll('[data-field-bail]').forEach(el=>el.onclick=()=>openBailFormFor(S.tenants.find(x=>x.id===el.dataset.fieldBail)));
   document.querySelectorAll('[data-field-edl-entree]').forEach(el=>el.onclick=()=>openEdlEntreeFor(S.tenants.find(x=>x.id===el.dataset.fieldEdlEntree)));
   document.querySelectorAll('[data-field-edl-sortie]').forEach(el=>el.onclick=()=>openEdlSortieFor(S.tenants.find(x=>x.id===el.dataset.fieldEdlSortie)));
-  document.querySelectorAll('[data-field-docs]').forEach(el=>el.onclick=()=>{
+  document.querySelectorAll('[data-field-docs]').forEach(el=>el.onclick=async()=>{
     const t=S.tenants.find(x=>x.id===el.dataset.fieldDocs);
     if(!t){alert('Locataire introuvable');return;}
     S.modal={type:'field-documents',tenant:t};render();
+    // une signature a pu arriver depuis l'ouverture de l'application
+    if(isAdmin()){await chargerSignatures();if(S.modal?.type==='field-documents'&&S.modal.tenant===t)render();}
   });
+  lierSignatures();
   const btnEmailBail=document.getElementById('btn-email-bail');
   if(btnEmailBail)btnEmailBail.onclick=()=>sendBailEmail(S.modal.tenant);
   const btnEmailEdl=document.getElementById('btn-email-edl');
