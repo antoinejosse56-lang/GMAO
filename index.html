@@ -1368,6 +1368,7 @@ function genComplementPDF(edlRef,t,saisie,noms){
   para('Bailleur : '+(avecPied?'J&A SAVADUR — ':'')+'Antoine JOSSE');
   para('Locataire(s) : '+noms.join(', '));
   para('Les parties complètent comme suit, à la date du '+dl(saisie.date)+", l'état des lieux "+(sortie?'de sortie':"d'entrée")+' établi le '+dl(edlRef.date)+'. Le présent complément en fait partie intégrante ; les autres constats restent inchangés.');
+  if(saisie.precision)para(saisie.precision);
   if(saisie.texte){doc.setFont('helvetica','bold');para('Constats');doc.setFont('helvetica','normal');para(saisie.texte);}
   saisie.photos.forEach((p,i)=>{
     const e=Math.min((pageW-2*marginX)/p.l,100/p.h);
@@ -1397,18 +1398,38 @@ function saisieComplement(){
   const noms=[m.tenant.nom,...(m.tenant.colocataires||[]).map(c=>(c.nom||'').trim()).filter(Boolean)];
   return {edlRef,saisie,noms};
 }
+// Le complement est joint a la suite de l'etat des lieux : le tout repart a la signature,
+// puis le document signe remplace l'etat des lieux de la fiche.
+async function envoyerEdlComplete({tenant,edl,doc,date,signataires,reference}){
+  const octetsAnnexe=doc.output('arraybuffer');
+  const type=edl?.type==='sortie'?'de sortie':"d'entrée";
+  let final=null,avant=0;
+  if(edl?.pdf_url){
+    if((S.signatures||[]).some(x=>x.nature==='acte'&&x.type_acte==='edl'&&x.reference_id===edl.id&&!x.finalise_le&&!x.annule_le&&new Date(x.expire_le)>new Date())){
+      throw new Error('Cet état des lieux attend encore des signatures : attendez qu’elles soient réunies, ou annulez la demande (✕), puis recommencez.');
+    }
+    const r=await fetch(edl.pdf_url);
+    if(!r.ok)throw new Error('L’état des lieux enregistré n’a pas pu être lu, réessayez.');
+    final=await PDFLib.PDFDocument.load(await r.arrayBuffer(),{ignoreEncryption:true});
+    avant=final.getPageCount();
+    const annexe=await PDFLib.PDFDocument.load(octetsAnnexe);
+    (await final.copyPages(annexe,annexe.getPageIndices())).forEach(p=>final.addPage(p));
+  }
+  casesColonnes(doc,avant+doc.getNumberOfPages()-1,signataires.length).forEach((c,i)=>{signataires[i].cases=c;});
+  const logement=tenant.logement||tenant.nom;
+  if(!final)return envoyerActe({tenant,type:'complement',reference,titre:"Complément d'état des lieux du "+dateLabel(date)+' — '+logement,
+    octets:octetsAnnexe,chemin:'edl/'+(edl?.id||reference)+'/complement_'+Date.now()+'.pdf',signataires});
+  return envoyerActe({tenant,type:'edl',reference:edl.id,titre:'État des lieux '+type+' complété le '+dateLabel(date)+' — '+logement,
+    octets:await final.save(),chemin:'edl/'+edl.id+'/complete_'+Date.now()+'.pdf',signataires});
+}
 async function envoyerComplement(){
   const t=S.modal.tenant;
   const{edlRef,saisie,noms}=saisieComplement();
   const signataires=signatairesDistance(t,'cpl','Antoine JOSSE',t.nom,document.getElementById('cpl-mail-locataire')?.value.trim()||'')
     .filter(s=>s.role!=='colocataire'||s.nom);
   verifierSignataires(signataires);
-  if(!confirm('Envoyer le complément à signer à : '+signataires.map(s=>s.nom+' ('+s.email+')').join(', ')+' ?'))return null;
-  const doc=genComplementPDF(edlRef,t,saisie,noms);
-  casesColonnes(doc,doc.getNumberOfPages()-1,signataires.length).forEach((c,i)=>{signataires[i].cases=c;});
-  return envoyerActe({tenant:t,type:'complement',reference:edlRef.id,
-    titre:"Complément d'état des lieux du "+dateLabel(saisie.date)+' — '+(t.logement||t.nom),
-    octets:doc.output('arraybuffer'),chemin:'edl/'+edlRef.id+'/complement_'+Date.now()+'.pdf',signataires});
+  if(!confirm((edlRef.pdf_url?'Envoyer l’état des lieux complet, avec ce complément à la suite, à signer à : ':'Aucun PDF de cet état des lieux : seul le complément partira. À signer par : ')+signataires.map(s=>s.nom+' ('+s.email+')').join(', ')+' ?'))return null;
+  return envoyerEdlComplete({tenant:t,edl:edlRef,doc:genComplementPDF(edlRef,t,saisie,noms),date:saisie.date,signataires,reference:edlRef.id});
 }
 
 // ── Defauts signales par le locataire (photo et description obligatoires) ──
@@ -1438,7 +1459,8 @@ async function envoyerDemandeConstats(t){
 }
 // Les polices du PDF ne connaissent ni les emojis ni les alphabets non latins.
 const textePDF=x=>String(x||'').replace(/\s+/g,' ').replace(/[^\x20-\x7e\u00a0-\u00ff\u2013\u2014\u2018\u2019\u201c\u201d\u2026\u20ac\u0152\u0153]/g,'');
-// Les defauts retenus deviennent un complement signe par le bailleur et le locataire.
+// Tous les commentaires du locataire, avec la reponse du bailleur, sont joints a l'etat
+// des lieux, qui repart en entier a la signature.
 async function repondreConstats(t){
   const s=S.modal.demande,items=s.constats?.items||[];
   const decisions=items.map((x,i)=>{
@@ -1448,32 +1470,29 @@ async function repondreConstats(t){
     if(choix==='non'&&!motif)throw new Error('Indiquez le motif du refus (défaut n° '+(i+1)+').');
     return {id:x.id,accepte:choix==='oui',motif};
   });
-  const retenus=items.filter((x,i)=>decisions[i].accepte);
-  let resultats=[];
-  if(retenus.length){
-    const signataires=signatairesDistance(t,'cpl','Antoine JOSSE',t.nom,document.getElementById('cpl-mail-locataire')?.value.trim()||'')
-      .filter(x=>x.role!=='colocataire'||x.nom);
-    verifierSignataires(signataires);
-    if(!confirm(retenus.length+' défaut(s) retenu(s), '+(items.length-retenus.length)+' refusé(s).\n\nEnvoyer le complément à signer à : '+signataires.map(x=>x.nom+' ('+x.email+')').join(', ')+' ?'))return null;
-    const photos=[];
-    for(const x of retenus){
-      const r=await fetch(urlCoffre(x.chemin));
-      if(!r.ok)throw new Error('Une photo n’a pas pu être lue, réessayez.');
-      photos.push({...await reduirePhoto(await r.blob()),legende:textePDF(x.piece+' : '+x.description)});
-    }
-    const edl=(S.logementEdl||[]).find(e=>e.id===s.reference_id);
-    const noms=[t.nom,...(t.colocataires||[]).map(c=>(c.nom||'').trim()).filter(Boolean)];
-    const aujourdhui=new Date().toLocaleDateString('sv');
-    const doc=genComplementPDF(edl||{type:'entree',date:s.constats?.edl_date},t,
-      {date:aujourdhui,texte:'Défauts signalés par le locataire le '+dateLabel(s.depose_le)+' et retenus par le bailleur :',photos},noms);
-    casesColonnes(doc,doc.getNumberOfPages()-1,signataires.length).forEach((c,i)=>{signataires[i].cases=c;});
-    // La reference est la demande : un second essai remplace le premier envoi.
-    resultats=await envoyerActe({tenant:t,type:'complement',reference:s.id,
-      titre:"Complément d'état des lieux du "+dateLabel(aujourdhui)+' — '+(t.logement||t.nom),
-      octets:doc.output('arraybuffer'),chemin:'edl/'+(edl?.id||s.id)+'/complement_'+Date.now()+'.pdf',signataires});
-  }else if(!confirm('Refuser '+items.length+' défaut(s) et envoyer vos motifs à '+s.nom+' ?'))return null;
-  const r=await appelSignature({action:'repondre',id:s.id,decisions});
-  if(!retenus.length)resultats=[{nom:s.nom,envoye:r.copie,erreur:'mail de réponse'}];
+  const retenus=decisions.filter(x=>x.accepte).length;
+  const signataires=signatairesDistance(t,'cpl','Antoine JOSSE',t.nom,document.getElementById('cpl-mail-locataire')?.value.trim()||'')
+    .filter(x=>x.role!=='colocataire'||x.nom);
+  verifierSignataires(signataires);
+  const edl=(S.logementEdl||[]).find(e=>e.id===s.reference_id);
+  if(!confirm(retenus+' défaut(s) retenu(s), '+(items.length-retenus)+' refusé(s).\n\n'
+    +(edl?.pdf_url?'Envoyer l’état des lieux complet, avec tous les commentaires à la suite, à signer à : ':'Aucun PDF de l’état des lieux : seule la liste des commentaires partira. À signer par : ')
+    +signataires.map(x=>x.nom+' ('+x.email+')').join(', ')+' ?'))return null;
+  const photos=[];
+  for(let i=0;i<items.length;i++){
+    const x=items[i],d=decisions[i];
+    const r=await fetch(urlCoffre(x.chemin));
+    if(!r.ok)throw new Error('Une photo n’a pas pu être lue, réessayez.');
+    photos.push({...await reduirePhoto(await r.blob()),
+      legende:textePDF(x.piece+' : '+x.description+' — Réponse du bailleur : '+(d.accepte?'retenu':'non retenu ('+d.motif+')'))});
+  }
+  const noms=[t.nom,...(t.colocataires||[]).map(c=>(c.nom||'').trim()).filter(Boolean)];
+  const aujourdhui=new Date().toLocaleDateString('sv');
+  const doc=genComplementPDF(edl||{type:'entree',date:s.constats?.edl_date},t,
+    {date:aujourdhui,texte:'Commentaires du locataire envoyés le '+dateLabel(s.depose_le)+', avec la réponse du bailleur :',photos,
+     precision:'Les défauts marqués « retenu » complètent l’état des lieux. Les autres sont reproduits à titre d’information avec le motif du bailleur ; les signatures ne valent pas accord sur ces derniers.'},noms);
+  const resultats=await envoyerEdlComplete({tenant:t,edl,doc,date:aujourdhui,signataires,reference:s.id});
+  await appelSignature({action:'repondre',id:s.id,decisions});
   return resultats;
 }
 // Produit les exemplaires manquants puis envoie les copies.
@@ -9752,7 +9771,7 @@ function renderModal(){
         <input id="cst-motif-${i}" placeholder="Motif du refus (obligatoire si refus)" style="width:100%;margin-top:6px;padding:7px 9px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px">`}
     </div>`).join('')}
     ${repondu?'<div style="display:flex;justify-content:flex-end"><button type="button" class="btn" id="mc2">Fermer</button></div>'
-      :`<div style="font-size:11px;color:var(--text2);margin:10px 0 6px">Signature du complément (si au moins un défaut est retenu) :</div>
+      :`<div style="font-size:11px;color:var(--text2);margin:10px 0 6px">L’état des lieux complet, avec tous ces commentaires et vos réponses à la suite, sera envoyé à signer à :</div>
       ${champsMails([{id:'cpl-mail-bailleur',label:'bailleur (vous)',valeur:expediteurSignature(t.logement).email},
         {id:'cpl-mail-locataire',label:'locataire',valeur:s.email||t.email||''},
         ...(t.colocataires||[]).map((c,i)=>({id:'cpl-mail-coloc-'+i,label:c.nom||'co-preneur',valeur:t.bail_data?.coloc_emails?.[i]||dernierMail(t,'colocataire',c.nom)}))])}
