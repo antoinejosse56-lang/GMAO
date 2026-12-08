@@ -902,6 +902,16 @@ function findLogementFiche(bienStr){
   const norm=normBienSep(bienStr);
   return (S.logementFiches||[]).find(f=>normBienSep(f.bien)===norm);
 }
+// Valeur estimee d'un bien (table biens_valeurs, reservee a l'administrateur).
+function findBienValeur(bienStr){
+  const norm=normBienSep(bienStr);
+  return (S.biensValeurs||[]).find(v=>normBienSep(v.bien)===norm);
+}
+function valeurBienHtml(bienStr){
+  const v=isAdmin()?findBienValeur(bienStr):null;
+  if(!v)return '';
+  return `<div style="font-size:12px;line-height:1.7;margin-top:8px;padding-top:8px;border-top:0.5px solid var(--border)">💶 Valeur estimée : <strong>${Number(v.valeur).toLocaleString('fr-FR')} €</strong>${v.estime_le?' · estimation du '+dateLabel(v.estime_le):''}${v.remarque?`<div style="font-size:11px;color:var(--text2)">${v.remarque.replace(/</g,'&lt;')}</div>`:''}</div>`;
+}
 // Fin de validite d'un DPE. Pour l'habitation, les DPE d'avant la reforme de
 // juillet 2021 se sont perimes plus tot (2013-2017 : 31/12/2022 ; 2018 a juin
 // 2021 : 31/12/2024). Sinon (dont les locaux) : 10 ans.
@@ -1450,6 +1460,9 @@ async function loadAll() {
     S.tfRegularisations = tfRegulRes?.error ? [] : (tfRegulRes?.data || []);
     if (logFichesRes?.error) console.warn('Table logement_fiches non disponible:', logFichesRes.error.message);
     S.logementFiches = logFichesRes?.error ? [] : (logFichesRes?.data || []);
+    // Valeur estimee des biens : la base ne la rend qu'a l'administrateur.
+    const valRes = await sb.from('biens_valeurs').select('*');
+    S.biensValeurs = valRes.error ? [] : (valRes.data || []);
     if (logEdlRes?.error) console.warn('Table logement_edl non disponible:', logEdlRes.error.message);
     S.logementEdl = logEdlRes?.error ? [] : (logEdlRes?.data || []);
     if (vehiculeRelevesRes?.error) console.warn('Table vehicule_releves non disponible:', vehiculeRelevesRes.error.message);
@@ -3509,6 +3522,7 @@ function renderTopology(){
           ${logFiche.parties_communes?'Parties communes : '+logFiche.parties_communes+'<br>':''}
           ${logFiche.tic?'TIC : '+logFiche.tic:''}
         </div>`:'<div style="font-size:11px;color:var(--text2)">Non renseignée — nécessaire pour générer un bail sans ressaisir ces informations à chaque locataire.</div>'}
+        ${valeurBienHtml(bienStr)}
       </div>`:''}
       ${bienStr?bienDocumentSectionsHtml(bienStr,true):''}
       ${bienStr?`<div class="card" style="padding:12px;margin-top:10px">
@@ -9525,6 +9539,8 @@ function renderModal(){
       <div class="form-group"><label>Date du DPE</label><input id="lf-dpe-date" type="date" value="${f.dpe_date||''}"></div>
       <div class="form-group"><label>Remarque DPE</label><input id="lf-dpe-remarque" value="${(f.dpe_remarque||'').replace(/"/g,'&quot;')}" placeholder="N° ADEME, non requis..."></div>
     </div>
+    ${isAdmin()?`<div class="form-group"><label>Valeur estimée du bien (€) — visible par vous seul</label><input id="lf-valeur" type="number" value="${findBienValeur(m.bien)?.valeur??''}"></div>
+    <div class="form-group"><label>Détail de l'estimation</label><input id="lf-valeur-remarque" value="${(findBienValeur(m.bien)?.remarque||'').replace(/"/g,'&quot;')}" placeholder="Fourchette, prix au m²..."></div>`:''}
     <div class="form-group"><label>Équipements du logement</label><input id="lf-equipements" value="${f.equipements||''}" placeholder="Cuisine équipée, ballon eau chaude, VMC..."></div>
     <div class="form-group"><label>Parties/équipements communs de l'immeuble</label><input id="lf-parties-communes" value="${f.parties_communes||''}" placeholder="Ascenseur, local poubelle, garage à vélo..."></div>
     <div class="form-group"><label>Accès technologies (TV, internet...)</label><input id="lf-tic" value="${f.tic||''}" placeholder="Prise TV, fibre disponible..."></div>
@@ -11015,6 +11031,23 @@ async function saveModal(){
     if(error){alert('Erreur : '+error.message);return;}
     const idx=S.logementFiches.findIndex(f=>f.bien===targetBien);
     if(idx>=0)S.logementFiches[idx]=data;else S.logementFiches.push(data);
+    // Valeur estimee (administrateur) : la date d'estimation ne change que si
+    // le montant change ; un montant efface retire l'estimation.
+    if(document.getElementById('lf-valeur')){
+      const avant=findBienValeur(m.bien);
+      const montant=parseFloat(qv('lf-valeur'));
+      if(montant>0){
+        const val={bien:avant?.bien||targetBien,valeur:montant,remarque:qv('lf-valeur-remarque')||null,
+          estime_le:avant&&Number(avant.valeur)===montant?avant.estime_le:new Date().toISOString().slice(0,10),updated_at:new Date().toISOString()};
+        const r=await sb.from('biens_valeurs').upsert(val,{onConflict:'bien'}).select().single();
+        if(r.error){alert('Erreur : '+r.error.message);return;}
+        S.biensValeurs=[...(S.biensValeurs||[]).filter(v=>v.bien!==val.bien),r.data];
+      }else if(avant&&qv('lf-valeur')===''){
+        const r=await sb.from('biens_valeurs').delete().eq('bien',avant.bien);
+        if(r.error){alert('Erreur : '+r.error.message);return;}
+        S.biensValeurs=S.biensValeurs.filter(v=>v.bien!==avant.bien);
+      }
+    }
   }
 
   if(m.type==='regul-tf'){
