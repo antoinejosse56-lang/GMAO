@@ -2295,6 +2295,7 @@ async function loadAll() {
     const valRes = await sb.from('biens_valeurs').select('*');
     S.biensValeurs = valRes.error ? [] : (valRes.data || []);
     await chargerSignatures();
+    await chargerChecklists();
     if (logEdlRes?.error) console.warn('Table logement_edl non disponible:', logEdlRes.error.message);
     S.logementEdl = logEdlRes?.error ? [] : (logEdlRes?.data || []);
     if (vehiculeRelevesRes?.error) console.warn('Table vehicule_releves non disponible:', vehiculeRelevesRes.error.message);
@@ -2921,6 +2922,7 @@ function navItems(){
     {group:'SAVADUR', items:[
       {id:'bien_savadur', label:'Bien', icon:'◍', badge: urgentImmoSavadur},
       {id:'locatif_savadur', label:'Gestion locative', icon:'🏘'},
+      ...(isAdmin()?[{id:'dossiers_savadur', label:'Documents locataires', icon:'📨'}]:[]),
       {id:'compteurs_savadur', label:'Compteurs', icon:'💧'},
       {id:'finances_savadur', label:'Coûts & Revenus', icon:'€'},
       {id:'factures_savadur', label:'Factures', icon:'🧾'},
@@ -2929,6 +2931,7 @@ function navItems(){
     {group:'PERSO', items:[
       {id:'bien_perso', label:'Bien', icon:'◍', badge: urgentImmoPerso},
       {id:'locatif_perso', label:'Gestion locative', icon:'🏘'},
+      ...(isAdmin()?[{id:'dossiers_perso', label:'Documents locataires', icon:'📨'}]:[]),
       {id:'compteurs_perso', label:'Compteurs', icon:'💧'},
       {id:'finances_perso', label:'Coûts & Revenus', icon:'€'},
       {id:'factures_perso', label:'Factures', icon:'🧾'},
@@ -2975,6 +2978,8 @@ function renderApp(){
     bien_perso: renderTopology(),
     locatif_savadur: renderLocatif(),
     locatif_perso: renderLocatif(),
+    dossiers_savadur: isAdmin() ? renderDocsLocataires('savadur') : '',
+    dossiers_perso: isAdmin() ? renderDocsLocataires('perso') : '',
     compteurs_savadur: renderCompteurs(),
     compteurs_perso: renderCompteurs(),
     finances_savadur: renderFinances(),
@@ -3010,6 +3015,7 @@ function renderApp(){
     finances_savadur:'Coûts & Revenus — SAVADUR',finances_perso:'Coûts & Revenus — Perso',
     factures_savadur:'Factures — SAVADUR',factures_perso:'Factures — Perso',
     releve_savadur:'Relevé bancaire — SAVADUR',
+    dossiers_savadur:'Documents locataires — SAVADUR',dossiers_perso:'Documents locataires — Perso',
     asset_detail:S.selectedAsset?.name||'Détail'};
 
   return `<div class="app">
@@ -4357,6 +4363,7 @@ function renderTopology(){
         ${valeurBienHtml(bienStr)}
       </div>`:''}
       ${bienStr?bienDocumentSectionsHtml(bienStr,true):''}
+      ${bienStr&&isAdmin()?checklistsBienHtml(bienStr):''}
       ${bienStr?`<div class="card" style="padding:12px;margin-top:10px">
         <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
           <div class="sec" style="margin:0">🕐 Historique des locataires (${matchingTenants.length})</div>
@@ -4796,6 +4803,452 @@ function renderFieldApp(){
     ${tenants.length===0?'<div style="text-align:center;color:var(--text2);padding:30px">Aucun locataire trouvé.</div>':tenants.map(card).join('')}
     ${S.modal?renderModal():''}
   </div>`;
+}
+
+// ── Documents locataires : dossiers de candidature et guides ──
+// Les PDF contiennent le RIB : ils ne sont pas sur GitHub mais dans le coffre prive
+// documents-locataires/modeles/guides/ (fabriques en local, dossier guides/).
+// « envoi » : document que l'on peut envoyer a un futur locataire.
+const DOCS_LOCATAIRES={
+  savadur:[
+    {fichier:'dossier-logement-savadur',titre:'Dossier de candidature — logement',envoi:'dossier',nom:'Dossier-candidature-logement.pdf'},
+    {fichier:'dossier-commercial-savadur',titre:'Dossier de candidature — local commercial',envoi:'dossier',nom:'Dossier-candidature-local.pdf'},
+    {fichier:'guide-signature-savadur',titre:'Guide de signature (locataire et garant)',envoi:'guide',nom:'Guide-signature-en-ligne.pdf'},
+    {fichier:'guide-bailleur',titre:'Procédure départ et arrivée'},
+    {fichier:'checklists-savadur',titre:'Check-lists et décompte du dépôt de garantie'},
+  ],
+  perso:[
+    {fichier:'dossier-logement-perso',titre:'Dossier de candidature — logement',envoi:'dossier',nom:'Dossier-candidature-logement.pdf'},
+    {fichier:'guide-signature-perso',titre:'Guide de signature (locataire et garant)',envoi:'guide',nom:'Guide-signature-en-ligne.pdf'},
+    {fichier:'guide-bailleur',titre:'Procédure départ et arrivée'},
+    {fichier:'checklists-perso',titre:'Check-lists et décompte du dépôt de garantie'},
+  ],
+};
+const urlDocLocataire=d=>urlCoffre('modeles/guides/'+d.fichier+'.pdf');
+// Saisie gardee en memoire : un rafraichissement de l'ecran ne l'efface pas.
+function etatEnvoiDocs(cle){
+  S.envoiDocs=S.envoiDocs||{};
+  if(!S.envoiDocs[cle])S.envoiDocs[cle]={email:'',logement:'',loyer:'',charges:'',depot:'',dispo:'',limite:'',choix:{[DOCS_LOCATAIRES[cle][0].fichier]:true},dernier:'',enCours:false};
+  return S.envoiDocs[cle];
+}
+// Logements loues : les zones de « Bien » (ou le bien lui-meme s'il n'a pas de zone).
+function logementsGmao(savadur){
+  const liste=[];
+  for(const p of S.topology?.properties||[]){
+    if(!!dubailFilter(p.name)!==savadur)continue;
+    if(!(p.zones||[]).length)liste.push(p.name);
+    else p.zones.filter(z=>!/^(commun|parties communes|administratif)/i.test(z.name||'')).forEach(z=>liste.push(p.name+' — '+z.name));
+  }
+  return liste;
+}
+const optionsLogements=(savadur,choisi,vide)=>`<option value="">${vide}</option>`+logementsGmao(savadur).map(l=>`<option value="${escSig(l)}" ${l===choisi?'selected':''}>${escSig(l)}</option>`).join('');
+const memeLogement=(a,b)=>normBienSep(a).toLowerCase()===normBienSep(b).toLowerCase();
+// Adresse a montrer a un candidat : celle de la fiche du logement si elle existe.
+function adresseLogement(logement){
+  const f=findLogementFiche(logement)||{},{bien,zone}=splitLogement(logement);
+  return{adresse:f.adresse||bien,etage:f.etage||f.appt||zone};
+}
+function renderDocsLocataires(cle){
+  const savadur=cle==='savadur';
+  const ouverte=(S.checklists||[]).find(c=>c.id===S.checklistId&&!!dubailFilter(c.logement)===savadur);
+  if(ouverte)return checklistHtml(ouverte);
+  const onglet=S.docsOnglet||'envoi';
+  const barre=`<div class="tab-bar" style="margin-bottom:14px">${[['envoi','Envoyer'],['checklists','Check-lists'],['documents','Documents']]
+    .map(([id,nom])=>`<div class="tab ${onglet===id?'active':''}" data-docs-onglet="${id}">${nom}</div>`).join('')}</div>`;
+  return barre+(onglet==='checklists'?listeChecklistsHtml(cle):onglet==='documents'?listeDocumentsHtml(cle):envoiDocsHtml(cle));
+}
+function envoiDocsHtml(cle){
+  const e=etatEnvoiDocs(cle),docs=DOCS_LOCATAIRES[cle],savadur=cle==='savadur';
+  const champ=(nom,libelle,type='text',plus='')=>`<div class="form-group" style="margin:0"><label>${libelle}</label><input type="${type}" data-docloc="${nom}" value="${escSig(e[nom])}" ${plus}></div>`;
+  return `<div class="card" style="margin-bottom:14px;max-width:720px">
+    <div class="sec">Envoyer à un futur locataire</div>
+    <div class="form-group"><label>Adresse mail du destinataire</label><input type="email" data-docloc="email" value="${escSig(e.email)}" placeholder="prenom.nom@exemple.fr" autocomplete="off" autocapitalize="none"></div>
+    <div style="margin-bottom:12px">${docs.filter(d=>d.envoi).map(d=>`<label style="display:flex;gap:8px;align-items:center;padding:5px 0;font-size:13px;cursor:pointer">
+      <input type="checkbox" data-docloc-choix="${d.fichier}" ${e.choix[d.fichier]?'checked':''} style="width:18px;height:18px;flex:0 0 auto;margin:0"><span>${d.titre}</span></label>`).join('')}</div>
+    <div class="form-group"><label>Logement concerné (obligatoire pour un dossier)</label><select data-docloc="logement">${optionsLogements(savadur,e.logement,'— Choisir un logement —')}</select></div>
+    <div style="font-size:12px;color:var(--text2)">Facultatif : reporté dans le dossier de candidature.</div>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px;margin:10px 0 14px">
+      ${champ('loyer','Loyer (€)','text','inputmode="decimal"')}${champ('charges','Charges (€)','text','inputmode="decimal"')}${champ('depot','Dépôt de garantie (€)','text','inputmode="decimal"')}
+      ${champ('dispo','Disponible le','date')}${champ('limite','Dossier à renvoyer avant le','date')}
+    </div>
+    <button type="button" class="btn btn-p" data-docloc-envoyer="${cle}" ${e.enCours?'disabled':''}>${e.enCours?'Envoi en cours…':'📨 Envoyer par mail'}</button>
+    ${e.dernier?`<div style="margin-top:8px;font-size:12px;color:var(--green-text)">${escSig(e.dernier)}</div>`:''}
+  </div>`;
+}
+function listeDocumentsHtml(cle){
+  const docs=DOCS_LOCATAIRES[cle];
+  return `<div class="card" style="max-width:720px">
+    <div class="sec">Tous les documents</div>
+    ${docs.map(d=>`<div class="row"><div class="fg"><div class="fgs" style="font-size:13px">${d.titre}</div><div class="fgsub">${d.envoi?'Pour le locataire':'Pour vous'}</div></div>
+      <a class="btn btn-sm" href="${urlDocLocataire(d)}" target="_blank" rel="noopener" style="text-decoration:none">Ouvrir</a></div>`).join('')}
+  </div>`;
+}
+// Remplit la partie « rempli par le bailleur » du dossier avant l'envoi.
+async function preremplirDossier(octets,e,cle,expediteur){
+  const jolie=d=>d?d.split('-').reverse().join('/'):'';
+  const{adresse,etage}=adresseLogement(e.logement);
+  const valeurs={log_loyer:e.loyer,log_charges:e.charges,log_depot:e.depot,log_dispo:jolie(e.dispo),log_limite:jolie(e.limite),
+    mail_bailleur:cle==='perso'?expediteur.email:''};
+  const pdf=await PDFLib.PDFDocument.load(octets);
+  const formulaire=pdf.getForm(),presents=new Set(formulaire.getFields().map(f=>f.getName()));
+  if(presents.has('log_etage'))Object.assign(valeurs,{log_adresse:adresse,log_etage:etage});
+  else valeurs.log_adresse=[adresse,etage].filter(Boolean).join(', ');
+  for(const[nom,v]of Object.entries(valeurs)){
+    const texte=String(v||'').replace(/[^\x20-\x7E\xA0-\xFF€’‘“”–—œŒ…]/g,' ').trim();
+    if(texte&&presents.has(nom))formulaire.getTextField(nom).setText(texte);
+  }
+  return pdf.save();
+}
+async function envoyerDocsLocataires(cle){
+  if(!isAdmin())return;
+  const e=etatEnvoiDocs(cle),savadur=cle==='savadur';
+  if(e.enCours)return;
+  const email=e.email.trim();
+  if(!ADRESSE_MAIL.test(email)){alert('Saisissez une adresse mail valide.');return;}
+  const choisis=DOCS_LOCATAIRES[cle].filter(d=>d.envoi&&e.choix[d.fichier]);
+  if(!choisis.length){alert('Cochez au moins un document.');return;}
+  // Le logement est forcement un logement de la GMAO (jamais une saisie libre).
+  const choisi=logementsGmao(savadur).includes(e.logement)?e.logement:'';
+  if(!choisi&&choisis.some(d=>d.envoi==='dossier')){alert('Choisissez le logement concerné.');return;}
+  if(!BREVO_API_KEY)BREVO_API_KEY=ensureBrevoKey();
+  if(!BREVO_API_KEY)return;
+  const expediteur=savadur?{name:'J&A SAVADUR',email:FROM_EMAIL}:{name:'Antoine JOSSE',email:ALERT_EMAIL};
+  if(!confirm('Envoyer à '+email+' de la part de '+expediteur.name+(choisi?'\nLogement : '+choisi:'')+' :\n\n'+choisis.map(d=>'• '+d.titre).join('\n')))return;
+  e.enCours=true;e.dernier='';render();
+  try{
+    const pieces=[];
+    for(const d of choisis){
+      const r=await fetch(urlDocLocataire(d),{cache:'no-store'});
+      if(!r.ok)throw new Error('Document introuvable : '+d.titre);
+      let octets=await r.arrayBuffer();
+      if(d.envoi==='dossier')octets=await preremplirDossier(octets,e,cle,expediteur);
+      pieces.push({name:d.nom,content:await blobToBase64(new Blob([octets],{type:'application/pdf'}))});
+    }
+    const dossiers=choisis.filter(d=>d.envoi==='dossier'),guide=choisis.some(d=>d.envoi==='guide');
+    const lieu=dossiers.length&&dossiers.every(d=>d.fichier.includes('commercial'))?'le local':'le logement';
+    const a=choisi?adresseLogement(choisi):null;
+    const logement=a?[a.adresse,a.etage].filter(Boolean).join(', '):'',limite=e.limite?e.limite.split('-').reverse().join('/'):'';
+    const corps='<div style="font-family:Arial,sans-serif;max-width:600px">'
+      +'<p>Bonjour,</p>'
+      +(dossiers.length?'<p>Merci pour votre intérêt'+(logement?' pour '+lieu+' situé '+escSig(logement):'')+'.</p>'
+        +'<p>Pour étudier votre candidature, merci de remplir le formulaire joint et de me le renvoyer avec les pièces cochées, en répondant à ce message'+(limite?', avant le '+limite:'')+'.</p>'
+        +'<p><b>Aucune somme ne vous sera demandée avant la signature du bail.</b></p>':'')
+      +(guide?'<p>Vous trouverez '+(dossiers.length?'aussi ':'')+'en pièce jointe le guide qui explique comment signer vos documents en ligne. Vous n’avez rien à faire tant que vous n’avez pas reçu le mail « Lire et signer ».</p>':'')
+      +'<p>Cordialement,<br>'+escSig(expediteur.name)+'</p></div>';
+    const resp=await fetch('https://api.brevo.com/v3/smtp/email',{
+      method:'POST',
+      headers:{'api-key':BREVO_API_KEY,'Content-Type':'application/json','Accept':'application/json'},
+      body:JSON.stringify({sender:expediteur,to:[{email}],bcc:[expediteur],
+        subject:(dossiers.length?'Dossier de candidature':'Guide de signature en ligne')+(logement?' — '+logement:''),
+        htmlContent:corps,attachment:pieces}),
+    });
+    if(!resp.ok)throw new Error(await resp.text());
+    e.dernier='✓ Envoyé à '+email+' (copie dans la boîte '+expediteur.email+').';
+    e.email='';
+  }catch(err){
+    alert('Envoi impossible : '+err.message);
+  }
+  e.enCours=false;render();
+}
+function bindDocsLocataires(){
+  const cle=S.view==='dossiers_perso'?'perso':'savadur';
+  document.querySelectorAll('[data-docloc]').forEach(el=>el.oninput=()=>{etatEnvoiDocs(cle)[el.dataset.docloc]=el.value;});
+  document.querySelectorAll('[data-docloc-choix]').forEach(el=>el.onchange=()=>{etatEnvoiDocs(cle).choix[el.dataset.doclocChoix]=el.checked;});
+  document.querySelectorAll('[data-docloc-envoyer]').forEach(el=>el.onclick=()=>envoyerDocsLocataires(el.dataset.doclocEnvoyer));
+  bindChecklists(cle);
+}
+
+// ── Check-lists de depart et d'arrivee, enregistrees par logement (cases + photos) ──
+const NOM_CHECKLIST={depart:'Départ',arrivee:'Arrivée'};
+const MODELE_CHECKLIST={
+  depart:[
+    ['Dès le congé',['Forme valable (recommandé, commissaire de justice, remise contre reçu) et préavis vérifié','Réponse écrite envoyée (date de fin, rendez-vous, nouvelle adresse)','Date de sortie notée dans la fiche, en laissant « Actif : Oui »','Diagnostics vérifiés, périmés commandés','Dossier candidat envoyé aux intéressés']],
+    ['Le jour des clés',['État des lieux de sortie, avec photos de tout ce qui a changé','Nouvelle adresse notée','Index eau, électricité, gaz','Toutes les clés et badges rendus et comptés','Signatures (sur place ou à distance)']],
+    ['Dans les jours qui suivent',['Facture d’eau envoyée (Gestion locative › Émises)','Dernier loyer saisi au prorata, quittance envoyée','Charges régularisées, dettes vérifiées','Départ validé (icône porte)','Décompte envoyé, dépôt de garantie viré, virement rattaché dans Relevé bancaire']],
+    ['Clôtures',['CAF','Assurance loyers impayés','Nom boîte aux lettres et interphone','Déclaration d’occupation sur impots.gouv.fr']],
+  ],
+  arrivee:[
+    ['Choisir',['Dossier complet reçu et avis d’imposition vérifié','Garantie décidée : assurance, caution ou Visale','Autres dossiers à supprimer sous 3 mois']],
+    ['Préparer',['Fiche créée (Bien › Historique › + Nouveau locataire), mail personnel saisi','Pièces justificatives rangées','Diagnostics valides, ERP de moins de 6 mois','Notice d’information prête à joindre','Bail relu (prévisualisation) ; à signer sur papier si assurance Mila','Guide de signature remis au locataire']],
+    ['Avant de donner les clés',['Bail signé par tous','Caution signée (mention relue) ou assurance acceptée ou visa Visale','Attestation d’assurance habitation','Dépôt de garantie et 1er loyer reçus','Quittance de dépôt envoyée','Diagnostics signés pour réception']],
+    ['Le jour des clés',['État des lieux d’entrée avec photos','Index des compteurs','Radiateurs essayés pièce par pièce','Clés remises et comptées','Signatures']],
+    ['Après',['Compteur d’eau vérifié','Échéance d’assurance saisie dans la fiche','Défauts sous 10 jours traités ; chauffage au 1er mois de chauffe','Assurance loyers impayés souscrite dans le délai','CAF, boîte aux lettres, interphone, impots.gouv.fr']],
+  ],
+};
+const CHAMPS_CHECKLIST={
+  depart:[['conge_recu','Congé reçu le','date'],['fin_preavis','Fin du préavis','date'],['edl','État des lieux le','date'],['cles','Date des clés','date']],
+  arrivee:[['garantie','Garantie choisie','text'],['loyer','Loyer + charges (€)','text'],['cles','Date des clés','date']],
+};
+async function chargerChecklists(){
+  const r=await sb.from('logement_checklists').select('*').order('cree_le',{ascending:false});
+  S.checklists=r.error?[]:(r.data||[]);
+  S.checklistsErreur=r.error?r.error.message:'';
+}
+const locatairesDuLogement=l=>(S.tenants||[]).filter(t=>{const a=normBienSep(t.logement).toLowerCase(),b=normBienSep(l).toLowerCase();return a===b||a.startsWith(b+' - ');});
+const photosChecklist=c=>[...(c.photos||[]),...(c.points||[]).flatMap(p=>p.photos||[])];
+const avancementChecklist=c=>(c.points||[]).filter(p=>p.fait).length+' / '+(c.points||[]).length+' cases cochées · '+photosChecklist(c).length+' photo(s)';
+function ligneChecklistHtml(c,avecLogement){
+  return `<div class="row" style="cursor:pointer" data-cl-ouvrir="${c.id}">
+    <span class="badge ${c.type==='depart'?'bamber':'bblue'}">${NOM_CHECKLIST[c.type]}</span>
+    <div class="fg"><div class="fgs" style="font-size:12px">${avecLogement?escSig(c.logement)+' · ':''}${escSig(c.locataire||'Locataire à préciser')}</div>
+      <div class="fgsub">Créée le ${dateLabel(c.cree_le)} · ${avancementChecklist(c)}</div></div>
+    <span class="badge ${c.terminee_le?'bgreen':'bgray'}">${c.terminee_le?'Terminée':'En cours'}</span>
+  </div>`;
+}
+function listeChecklistsHtml(cle){
+  const savadur=cle==='savadur';
+  const filtre=logementsGmao(savadur).includes(S.checklistLogement)?S.checklistLogement:'';
+  const liste=(S.checklists||[]).filter(c=>!!dubailFilter(c.logement)===savadur&&(!filtre||memeLogement(c.logement,filtre)));
+  return `<div class="card" style="max-width:720px">
+    <div class="form-group"><label>Logement</label><select data-cl-logement>${optionsLogements(savadur,filtre,'— Tous les logements —')}</select></div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
+      <button type="button" class="btn btn-p" data-cl-nouvelle="depart">+ Check-list départ</button>
+      <button type="button" class="btn btn-p" data-cl-nouvelle="arrivee">+ Check-list arrivée</button>
+    </div>
+    ${S.checklistsErreur?`<div class="alert-r">Historique illisible : ${escSig(S.checklistsErreur)}</div>`:''}
+    ${liste.map(c=>ligneChecklistHtml(c,!filtre)).join('')||'<div style="font-size:12px;color:var(--text2)">Aucune check-list enregistrée.</div>'}
+  </div>`;
+}
+// Carte de la page « Bien » d'un logement.
+function checklistsBienHtml(bienStr){
+  const logement=[...logementsGmao(true),...logementsGmao(false)].find(l=>memeLogement(l,bienStr));
+  if(!logement)return '';
+  const liste=(S.checklists||[]).filter(c=>memeLogement(c.logement,logement));
+  return `<div class="card" style="padding:12px;margin-top:10px">
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+      <div class="sec" style="margin:0">✅ Check-lists départ / arrivée (${liste.length})</div>
+      <div style="display:flex;gap:6px">
+        <button type="button" class="btn btn-sm btn-p" data-cl-nouvelle="depart" data-cl-lieu="${escSig(logement)}">+ Départ</button>
+        <button type="button" class="btn btn-sm btn-p" data-cl-nouvelle="arrivee" data-cl-lieu="${escSig(logement)}">+ Arrivée</button>
+      </div>
+    </div>
+    ${liste.map(c=>ligneChecklistHtml(c,false)).join('')||'<div style="font-size:11px;color:var(--text2)">Aucune check-list pour ce logement.</div>'}
+  </div>`;
+}
+function photosPointHtml(photos,point){
+  if(!(photos||[]).length)return '';
+  return `<div style="display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 2px">${photos.map(ph=>`<div style="position:relative">
+    <a href="${ph.url}" target="_blank" rel="noopener"><img src="${ph.url}" alt="Photo" style="width:72px;height:72px;object-fit:cover;border-radius:6px;display:block"></a>
+    <button type="button" data-cl-photo-suppr="${escSig(ph.path)}" data-cl-point-ref="${point}" title="Supprimer la photo" style="position:absolute;top:-7px;right:-7px;width:22px;height:22px;border-radius:50%;border:0;background:var(--red);color:#fff;font-size:13px;line-height:20px;cursor:pointer;padding:0">×</button>
+  </div>`).join('')}</div>`;
+}
+function pointChecklistHtml(p){
+  return `<div data-cl-point="${p.id}" style="padding:9px 0;border-bottom:0.5px solid var(--border)">
+    <div style="display:flex;gap:10px;align-items:flex-start">
+      <label style="display:flex;gap:10px;align-items:flex-start;flex:1;cursor:pointer;font-size:13px">
+        <input type="checkbox" data-cl-case="${p.id}" ${p.fait?'checked':''} style="width:20px;height:20px;flex:0 0 auto;margin:0">
+        <span>${escSig(p.t)}${p.fait&&p.le?`<span style="display:block;font-size:11px;color:var(--green-text)">Fait le ${dateLabel(p.le)}</span>`:''}</span>
+      </label>
+      <button type="button" class="btn btn-sm" data-cl-photo="${p.id}" title="Ajouter des photos">📷</button>
+    </div>
+    ${photosPointHtml(p.photos,p.id)}
+  </div>`;
+}
+function checklistHtml(c){
+  const infos=c.infos||{};
+  let groupe='';
+  return `<div style="max-width:720px" data-cl="${c.id}">
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+      <button type="button" class="btn" data-cl-retour>← Retour</button>
+      <span id="cl-etat" style="font-size:12px;color:var(--text2);margin-left:auto">Enregistrement automatique</span>
+    </div>
+    <div class="card" style="margin-bottom:12px">
+      <div class="sec">Check-list ${NOM_CHECKLIST[c.type].toLowerCase()} — ${escSig(c.logement)}</div>
+      <div class="form-group"><label>Locataire</label><input data-cl-champ="locataire" list="cl-locataires" value="${escSig(c.locataire||'')}" autocomplete="off"></div>
+      <datalist id="cl-locataires">${locatairesDuLogement(c.logement).map(t=>`<option value="${escSig(t.nom)}">`).join('')}</datalist>
+      <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px">
+        ${CHAMPS_CHECKLIST[c.type].map(([nom,libelle,type])=>`<div class="form-group" style="margin:0"><label>${libelle}</label><input type="${type}" data-cl-champ="${nom}" value="${escSig(infos[nom]||'')}"></div>`).join('')}
+      </div>
+    </div>
+    <div class="card" style="margin-bottom:12px">
+      <div id="cl-avancement" style="font-size:12px;color:var(--text2)">${avancementChecklist(c)}</div>
+      ${(c.points||[]).map(p=>{const titre=p.g!==groupe?`<div class="sec" style="margin:14px 0 2px">${escSig(groupe=p.g)}</div>`:'';return titre+pointChecklistHtml(p);}).join('')}
+    </div>
+    <div class="card" style="margin-bottom:12px">
+      <div class="sec">Autres photos et remarques</div>
+      <div id="cl-photos-general">${photosPointHtml(c.photos,'')}</div>
+      <button type="button" class="btn btn-sm" data-cl-photo="" style="margin-top:6px">📷 Ajouter des photos</button>
+      <div class="form-group" style="margin-top:12px"><label>Remarques</label><textarea data-cl-champ="notes" rows="4">${escSig(c.notes||'')}</textarea></div>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" class="btn btn-p" data-cl-terminer>${c.terminee_le?'Rouvrir':'✓ Marquer terminée'}</button>
+      <button type="button" class="btn btn-d" data-cl-supprimer style="margin-left:auto">Supprimer</button>
+    </div>
+    <input type="file" id="cl-fichier" accept="image/*" multiple style="display:none">
+  </div>`;
+}
+function etatChecklist(texte,alerte){
+  const el=document.getElementById('cl-etat');
+  if(el){el.textContent=texte;el.style.color=alerte?'var(--red)':'var(--text2)';}
+}
+// Chaque action est rejouee sur la derniere version enregistree : un telephone et un
+// ordinateur ouverts en meme temps ne s'effacent pas l'un l'autre.
+let fileChecklist=Promise.resolve(),attenteChecklist=0;
+function modifierChecklist(id,operation){
+  const locale=(S.checklists||[]).find(c=>c.id===id);
+  if(locale)operation(locale);
+  attenteChecklist++;etatChecklist('Enregistrement…');
+  const tache=fileChecklist.then(async()=>{
+    for(let essai=0;essai<4;essai++){
+      const{data,error}=await sb.from('logement_checklists').select('*').eq('id',id).single();
+      if(error)throw new Error(error.message);
+      const version=data.version;
+      operation(data);
+      const{id:ignore,cree_le,...champs}=data;
+      const r=await sb.from('logement_checklists').update({...champs,version:version+1,modifie_le:new Date().toISOString()}).eq('id',id).eq('version',version).select();
+      if(r.error)throw new Error(r.error.message);
+      if(r.data.length)return r.data[0];
+    }
+    throw new Error('la check-list change en même temps sur un autre appareil');
+  });
+  fileChecklist=tache.then(maj=>{
+    if(--attenteChecklist)return;
+    const i=S.checklists.findIndex(c=>c.id===id);
+    if(i>=0)S.checklists[i]=maj;
+    etatChecklist('Enregistré ✓');
+  },async err=>{
+    attenteChecklist--;
+    etatChecklist('⚠ Non enregistré',true);
+    alert('Non enregistré : '+err.message);
+    await chargerChecklists();render();
+  });
+  return tache.then(()=>true,()=>false);
+}
+// Redessine seulement la case modifiee : l'ecran ne remonte pas en haut.
+function majPointChecklist(id,point){
+  const c=(S.checklists||[]).find(x=>x.id===id);
+  if(!c||S.checklistId!==id)return;
+  if(point){
+    const el=document.querySelector('[data-cl-point="'+point+'"]'),p=c.points.find(x=>x.id===point);
+    if(el&&p)el.outerHTML=pointChecklistHtml(p);
+  }else{
+    const el=document.getElementById('cl-photos-general');
+    if(el)el.innerHTML=photosPointHtml(c.photos,'');
+  }
+  const av=document.getElementById('cl-avancement');
+  if(av)av.textContent=avancementChecklist(c);
+}
+// Photo reduite a 2000 px avant l'envoi ; l'original est garde si la reduction echoue.
+async function reduirePhoto(fichier){
+  const original={blob:fichier,ext:(fichier.name.split('.').pop()||'jpg').toLowerCase()};
+  try{
+    const image=await createImageBitmap(fichier,{imageOrientation:'from-image'});
+    const k=Math.min(1,2000/Math.max(image.width,image.height));
+    const toile=document.createElement('canvas');
+    toile.width=Math.round(image.width*k);toile.height=Math.round(image.height*k);
+    toile.getContext('2d').drawImage(image,0,0,toile.width,toile.height);
+    const blob=await new Promise(r=>toile.toBlob(r,'image/jpeg',0.85));
+    return blob&&blob.size<fichier.size?{blob,ext:'jpg'}:original;
+  }catch(e){return original;}
+}
+async function ajouterPhotosChecklist(id,point,fichiers){
+  const c=(S.checklists||[]).find(x=>x.id===id);
+  if(!c)return;
+  // « biens/<logement>/ » : la sauvegarde NAS range ainsi cote SAVADUR ou Perso.
+  const dossier='biens/'+sanitizeFolderName(c.logement).replace(/\s+/g,'_')+'/checklists/'+id+'/';
+  let n=0;
+  for(const fichier of fichiers){
+    etatChecklist('Envoi de la photo '+(++n)+' / '+fichiers.length+'…');
+    const{blob,ext}=await reduirePhoto(fichier);
+    const path=dossier+Date.now()+'-'+uid()+'.'+ext;
+    const{error}=await sb.storage.from('documents-locataires').upload(path,blob,{contentType:blob.type||'image/jpeg',cacheControl:'0'});
+    if(error){etatChecklist('⚠ Photo non envoyée',true);alert('Erreur photo : '+error.message);continue;}
+    const photo={path,url:sb.storage.from('documents-locataires').getPublicUrl(path).data.publicUrl,le:new Date().toISOString()};
+    await modifierChecklist(id,d=>{
+      const cible=point?d.points.find(p=>p.id===point):d;
+      if(cible&&!(cible.photos||[]).some(p=>p.path===path))cible.photos=[...(cible.photos||[]),photo];
+    });
+    majPointChecklist(id,point);
+  }
+}
+async function ouvrirChecklist(id){
+  await fileChecklist;
+  await chargerChecklists();
+  const c=S.checklists.find(x=>x.id===id);
+  if(!c){alert('Check-list introuvable.');render();return;}
+  S.view=dubailFilter(c.logement)?'dossiers_savadur':'dossiers_perso';
+  S.docsOnglet='checklists';S.checklistId=id;
+  render();
+}
+async function creerChecklist(type,logement){
+  if(!isAdmin())return;
+  const enCours=(S.checklists||[]).some(c=>c.type===type&&!c.terminee_le&&memeLogement(c.logement,logement));
+  if(enCours&&!confirm('Une check-list '+NOM_CHECKLIST[type].toLowerCase()+' est déjà en cours pour ce logement. En créer une autre ?'))return;
+  const parti=type==='depart'?locatairesDuLogement(logement).find(t=>t.actif!==false):null;
+  const points=MODELE_CHECKLIST[type].flatMap(([g,liste],i)=>liste.map((t,j)=>({id:'p'+i+'_'+j,g,t,fait:false,le:null,photos:[]})));
+  const{data,error}=await sb.from('logement_checklists').insert({logement,type,tenant_id:parti?.id||null,locataire:parti?.nom||'',
+    infos:parti?.date_sortie?{fin_preavis:parti.date_sortie}:{},points}).select().single();
+  if(error){alert('Création impossible : '+error.message);return;}
+  await ouvrirChecklist(data.id);
+}
+async function supprimerChecklist(id){
+  await fileChecklist;
+  const c=(S.checklists||[]).find(x=>x.id===id);
+  if(!c)return;
+  if(!confirm('Supprimer définitivement cette check-list '+NOM_CHECKLIST[c.type].toLowerCase()+' ('+avancementChecklist(c)+') ?\nLes photos seront effacées aussi.'))return;
+  const chemins=photosChecklist(c).map(p=>p.path);
+  const{data,error}=await sb.from('logement_checklists').delete().eq('id',id).select();
+  if(error||!data.length){alert('Suppression impossible'+(error?' : '+error.message:'.'));return;}
+  if(chemins.length)await sb.storage.from('documents-locataires').remove(chemins);
+  S.checklists=S.checklists.filter(x=>x.id!==id);
+  S.checklistId=null;render();
+}
+function bindChecklists(cle){
+  document.querySelectorAll('[data-nav^="dossiers_"]').forEach(el=>el.addEventListener('click',()=>{S.checklistId=null;}));
+  document.querySelectorAll('[data-docs-onglet]').forEach(el=>el.onclick=()=>{S.docsOnglet=el.dataset.docsOnglet;render();});
+  document.querySelectorAll('[data-cl-logement]').forEach(el=>el.onchange=()=>{S.checklistLogement=el.value;render();});
+  document.querySelectorAll('[data-cl-ouvrir]').forEach(el=>el.onclick=()=>ouvrirChecklist(el.dataset.clOuvrir));
+  document.querySelectorAll('[data-cl-nouvelle]').forEach(el=>el.onclick=()=>{
+    const logement=el.dataset.clLieu||(logementsGmao(cle==='savadur').includes(S.checklistLogement)?S.checklistLogement:'');
+    if(!logement){alert('Choisissez d’abord le logement.');return;}
+    creerChecklist(el.dataset.clNouvelle,logement);
+  });
+  const racine=document.querySelector('[data-cl]');
+  if(!racine)return;
+  const id=racine.dataset.cl,choix=racine.querySelector('#cl-fichier');
+  // Un champ : sa valeur est gardee a la frappe, enregistree quand on le quitte.
+  const poser=(d,nom,valeur)=>{
+    if(nom==='locataire'){d.locataire=valeur;d.tenant_id=locatairesDuLogement(d.logement).find(t=>t.nom===valeur)?.id||null;}
+    else if(nom==='notes')d.notes=valeur;
+    else d.infos={...(d.infos||{}),[nom]:valeur};
+  };
+  racine.oninput=ev=>{
+    const nom=ev.target.dataset.clChamp,c=(S.checklists||[]).find(x=>x.id===id);
+    if(nom&&c)poser(c,nom,ev.target.value);
+  };
+  racine.onchange=ev=>{
+    const el=ev.target;
+    if(el.dataset.clCase){
+      const point=el.dataset.clCase,fait=el.checked,le=fait?new Date().toISOString():null;
+      modifierChecklist(id,d=>{const p=d.points.find(x=>x.id===point);if(p){p.fait=fait;p.le=le;}});
+      majPointChecklist(id,point);
+    }else if(el.dataset.clChamp){
+      const nom=el.dataset.clChamp,valeur=el.value;
+      modifierChecklist(id,d=>poser(d,nom,valeur));
+    }else if(el===choix){
+      const fichiers=[...el.files],point=el.dataset.point;
+      el.value='';
+      ajouterPhotosChecklist(id,point,fichiers);
+    }
+  };
+  racine.onclick=async ev=>{
+    const el=ev.target.closest('button');
+    if(!el)return;
+    if('clRetour' in el.dataset){S.checklistId=null;render();}
+    else if('clPhoto' in el.dataset){choix.dataset.point=el.dataset.clPhoto;choix.click();}
+    else if('clPhotoSuppr' in el.dataset){
+      if(!confirm('Supprimer définitivement cette photo ?'))return;
+      const path=el.dataset.clPhotoSuppr,point=el.dataset.clPointRef;
+      const fait=modifierChecklist(id,d=>{const cible=point?d.points.find(p=>p.id===point):d;if(cible)cible.photos=(cible.photos||[]).filter(p=>p.path!==path);});
+      majPointChecklist(id,point);
+      if(await fait)await sb.storage.from('documents-locataires').remove([path]);
+    }
+    else if('clTerminer' in el.dataset){
+      const c=S.checklists.find(x=>x.id===id),date=c.terminee_le?null:new Date().toISOString().slice(0,10);
+      if(await modifierChecklist(id,d=>{d.terminee_le=date;}))render();
+    }
+    else if('clSupprimer' in el.dataset)supprimerChecklist(id);
+  };
 }
 
 function renderLocatif(){
@@ -13507,6 +13960,7 @@ function bindAll(){
     document.querySelector('.sidebar')?.classList.remove('open');
     document.querySelector('.sidebar-overlay')?.classList.remove('open');
   }));
+  bindDocsLocataires();
   const btnExportRng=document.getElementById('btn-export-rng');
   if(btnExportRng)btnExportRng.onclick=exportRangementsExcel;
   document.querySelectorAll('[data-nav]').forEach(el=>el.onclick=()=>{S.view=el.dataset.nav;S.selectedAsset=null;S.filter={cat:'all',search:''};if(!['topology','bien_savadur','bien_perso'].includes(el.dataset.nav)){S.topoState.zoneId=null;S.topoState.subZoneId=null;S.topoState.tradeId=null;}if(el.dataset.nav==='factures_savadur')S.factTab='savadur';if(el.dataset.nav==='factures_perso')S.factTab='perso';if(el.dataset.nav==='finances_savadur')S.finFactCpte='savadur';if(el.dataset.nav==='finances_perso')S.finFactCpte='perso';render();});
