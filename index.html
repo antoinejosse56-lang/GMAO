@@ -173,6 +173,12 @@ function piedSavadurHtml(logement){
 // Documents jsPDF (bail, etat des lieux) : bandeau au bas de chaque page deja creee.
 // `bas` = distance en mm entre le bas de la page et le bas du bandeau.
 const PIED_SAVADUR_LARGEUR=150,PIED_SAVADUR_HAUTEUR=PIED_SAVADUR_LARGEUR*155/1210;
+// En-tete J&A SAVADUR centre en haut de la page ; rend l'ordonnee juste en dessous.
+function enteteSavadurPDF(doc,haut,l=127){
+  const h=l*159/605;
+  doc.addImage(LOGO_SAVADUR_B64,'PNG',(doc.internal.pageSize.getWidth()-l)/2,haut,l,h);
+  return haut+h;
+}
 function piedSavadurPDF(doc,bas){
   const w=PIED_SAVADUR_LARGEUR,h=PIED_SAVADUR_HAUTEUR;
   for(let p=1;p<=doc.getNumberOfPages();p++){
@@ -1135,12 +1141,13 @@ function genCautionPDF(bail,tenant,aDistance){
   const euros=n=>montantTexte(Number(n)||0)+' €';
   let y=20;
   const place=h=>{if(y+h>pageH-marginBottom){doc.addPage();y=20;}};
-  const titre=txt=>{place(14);y+=2;doc.setFont('helvetica','bold');doc.setFontSize(11);doc.text(txt,marginX,y);y+=6;doc.setFont('helvetica','normal');doc.setFontSize(10);};
+  const titre=txt=>{place(13);y+=1.2;doc.setFont('helvetica','bold');doc.setFontSize(10.5);doc.text(txt,marginX,y);y+=5.2;doc.setFont('helvetica','normal');doc.setFontSize(9.5);};
   const para=(txt,style)=>{
     doc.setFont('helvetica',style||'normal');
-    doc.splitTextToSize(txt,pageW-2*marginX).forEach(l=>{place(5);doc.text(l,marginX,y);y+=5;});
-    y+=1.5;doc.setFont('helvetica','normal');
+    doc.splitTextToSize(txt,pageW-2*marginX).forEach(l=>{place(4.5);doc.text(l,marginX,y);y+=4.5;});
+    y+=1.2;doc.setFont('helvetica','normal');
   };
+  if(avecPied)y=enteteSavadurPDF(doc,9,108)+7;
   doc.setFont('helvetica','bold');doc.setFontSize(15);
   doc.text('ACTE DE CAUTIONNEMENT SOLIDAIRE',pageW/2,y,{align:'center'});y+=6;
   doc.setFont('helvetica','normal');doc.setFontSize(9);
@@ -1180,8 +1187,8 @@ function genCautionPDF(bail,tenant,aDistance){
     const pages=doc.getNumberOfPages();
     for(let i=1;i<=pages;i++){
       doc.setPage(i);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(110,110,110);
-      doc.text(doc.splitTextToSize('Page '+i+'/'+pages+' — caution de '+bail.gar_nom+' pour '+bail.loc_nom,110)[0],marginX,10);
-      if(i<pages)doc.text('Paraphe de la caution : ____________',pageW-marginX,10,{align:'right'});
+      doc.text(doc.splitTextToSize('Page '+i+'/'+pages+' — caution de '+bail.gar_nom+' pour '+bail.loc_nom,110)[0],marginX,7);
+      if(i<pages)doc.text('Paraphe de la caution : ____________',pageW-marginX,7,{align:'right'});
       doc.setTextColor(0,0,0);
     }
     if(avecPied)piedSavadurPDF(doc,9);
@@ -1353,6 +1360,7 @@ function genComplementPDF(edlRef,t,saisie,noms){
     doc.splitTextToSize(txt,pageW-2*marginX).forEach(l=>{place(5);doc.text(l,marginX,y);y+=5;});
     y+=2;
   };
+  if(avecPied)y=enteteSavadurPDF(doc,8)+9;
   doc.setFont('helvetica','bold');doc.setFontSize(14);
   doc.text("COMPLÉMENT À L'ÉTAT DES LIEUX "+(sortie?'DE SORTIE':"D'ENTRÉE"),pageW/2,y,{align:'center'});y+=10;
   doc.setFont('helvetica','normal');
