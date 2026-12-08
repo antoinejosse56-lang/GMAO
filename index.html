@@ -1175,23 +1175,62 @@ function genCautionPDF(bail,tenant,aDistance){
   titre((habitation?'9':'8')+'. Déclarations de la caution');
   para("La caution déclare connaître la nature et l'étendue de son engagement et avoir reçu un exemplaire du contrat de location.");
 
-  // Mention, saisie ou ecrite par la caution elle-meme.
-  place(aDistance?165:118);
+  if(!aDistance){
+    mentionSurPapier(doc,bail,{y,marginX,marginBottom,para,titre,place:()=>{doc.addPage();y=20;},lireY:()=>y,mettreY:v=>{y=v;}});
+    const pages=doc.getNumberOfPages();
+    for(let i=1;i<=pages;i++){
+      doc.setPage(i);doc.setFont('helvetica','normal');doc.setFontSize(8);doc.setTextColor(110,110,110);
+      doc.text(doc.splitTextToSize('Page '+i+'/'+pages+' — caution de '+bail.gar_nom+' pour '+bail.loc_nom,110)[0],marginX,10);
+      if(i<pages)doc.text('Paraphe de la caution : ____________',pageW-marginX,10,{align:'right'});
+      doc.setTextColor(0,0,0);
+    }
+    if(avecPied)piedSavadurPDF(doc,9);
+    return doc;
+  }
+
+  // Mention ecrite a l'ecran ou saisie par la caution elle-meme.
+  place(165);
   titre('Mention apposée par la caution elle-même');
   doc.setFontSize(8.5);doc.setTextColor(110,110,110);
-  para((aDistance?'Texte à écrire à la main à l’écran, ou à saisir au clavier : ':'Texte à recopier à la main : ')+mentionCaution(bail));
+  para('Texte à écrire à la main à l’écran, ou à saisir au clavier : '+mentionCaution(bail));
   doc.setTextColor(0,0,0);doc.setFontSize(10);
   const page=doc.getNumberOfPages()-1;
-  const hauteur=aDistance?90:45;
+  const hauteur=90;
   doc.setDrawColor(150,150,150);doc.rect(marginX,y,pageW-2*marginX,hauteur);
   const mention={page,x:(marginX+3)*MM,y:(pageH-y-hauteur+2)*MM,w:(pageW-2*marginX-6)*MM,h:(hauteur-4)*MM};
   y+=hauteur+7;
-  doc.text(aDistance?'Signature électronique à distance : la date et l’heure figurent sur la page de signature jointe.':'Fait à ______________________ , le ______________',marginX,y);y+=6;
+  doc.text('Signature électronique à distance : la date et l’heure figurent sur la page de signature jointe.',marginX,y);y+=6;
   doc.text('Signature de la caution',marginX,y);y+=2;
   const signature={page,x:marginX*MM,y:(pageH-y-22)*MM,w:60*MM,h:22*MM};
   if(avecPied)piedSavadurPDF(doc,9);
   doc.casesCaution={mention,signature};
   return doc;
+}
+// Exemplaire papier : le modele, des lignes pour le recopier, la date et la signature,
+// toujours ensemble sur leur propre page.
+function mentionSurPapier(doc,bail,m){
+  const {marginX,para,titre}=m,pageW=210,largeur=pageW-2*marginX;
+  m.place();
+  titre('Mention à écrire par la caution elle-même');
+  para('Recopiez ci-dessous, de votre main, tout le texte encadré, sans rien changer ni oublier. Puis indiquez le lieu et la date, et signez. Paraphez aussi la ou les pages précédentes.');
+  doc.setFontSize(11);
+  const modele=doc.splitTextToSize(mentionCaution(bail),largeur-8);
+  let y=m.lireY()+1;
+  const cadre=modele.length*5.4+6;
+  doc.setDrawColor(120,120,120);doc.setFillColor(244,244,242);doc.rect(marginX,y,largeur,cadre,'FD');
+  modele.forEach((l,i)=>doc.text(l,marginX+4,y+7+i*5.4));
+  y+=cadre+8;
+  doc.setFont('helvetica','bold');doc.setFontSize(10);doc.text('Votre recopie, à la main :',marginX,y);
+  doc.setFont('helvetica','normal');
+  // Autant de lignes que la place le permet, de 9 a 12.
+  const reste=297-m.marginBottom-y-48,lignes=Math.max(9,Math.min(12,Math.floor(reste/10.5)));
+  doc.setDrawColor(175,175,175);
+  for(let i=0;i<lignes;i++){y+=10.5;doc.line(marginX,y,pageW-marginX,y);}
+  y+=12;
+  doc.text('Fait à ______________________ , le ______________',marginX,y);y+=6;
+  doc.text('Signature de '+bail.gar_nom+', caution :',marginX,y);y+=2;
+  doc.setDrawColor(150,150,150);doc.rect(marginX,y,80,26);
+  m.mettreY(y+26);
 }
 async function envoyerCaution(t,bail){
   const doc=genCautionPDF(bail,t,true);

@@ -32,6 +32,8 @@
   .erreur{background:#FCEBEB;color:#A32D2D;border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:12px}
   .ok{background:#E1F5EE;color:#0F6E56;border-radius:10px;padding:14px;font-weight:600}
   main.large{max-width:860px}
+  .modele .fait{background:#E1F5EE;color:#0F6E56}
+  #suivi.faute{color:#A32D2D;font-weight:600}
   .choix{display:flex;gap:8px;margin-bottom:10px}
   .choix button{background:#fff;color:#1a1a1a;border-color:#d0d0ca;padding:10px;font-size:14px}
   .choix button[aria-pressed=true]{background:#E1F5EE;color:#0F6E56;border-color:#1D9E75}
@@ -180,13 +182,14 @@ function ecranSignature(){
     ${!complet?'':!longue?`<div class="gris" style="margin-bottom:6px">Écrivez la mention « ${esc(info.mention)} » :</div>
       <input id="mention" type="text" autocomplete="off" aria-label="Mention à écrire">`
       :`<div class="gris" style="margin-bottom:6px">Recopiez vous-même la mention suivante, en entier :</div>
-      <div class="modele">${esc(info.mention)}</div>
+      <div class="modele" id="modele">${esc(info.mention)}</div>
       <div class="choix"><button type="button" id="mode-main">✍️ Écrire à la main</button><button type="button" id="mode-clavier">⌨️ Taper au clavier</button></div>
       <div id="bloc-main" hidden><div class="gris" style="margin-bottom:6px">Avec un stylet ou le doigt, lisiblement. Une tablette est conseillée. Le bailleur relira votre texte.</div>
         <canvas id="ecriture" class="ecriture" aria-label="Zone d'écriture de la mention"></canvas>
         <div class="outils"><button type="button" id="annuler-trait" class="secondaire effacer">Annuler le dernier trait</button>
         <button type="button" id="effacer-ecriture" class="secondaire effacer">Tout effacer</button></div></div>
-      <div id="bloc-clavier" hidden><textarea id="mention" rows="7" aria-label="Mention à recopier"></textarea></div>`}
+      <div id="bloc-clavier" hidden><textarea id="mention" rows="7" aria-label="Mention à recopier" spellcheck="false" autocorrect="off"></textarea>
+        <div class="gris" id="suivi" aria-live="polite" style="margin:-4px 0 8px"></div></div>`}
     <label class="case"><input type="checkbox" id="coche"><span>${accord}</span></label>
     <button id="signer" disabled>Signer</button>
     <div class="gris" id="manque" style="margin-top:8px"></div></div>`;
@@ -212,10 +215,26 @@ function ecranSignature(){
     window.dispatchEvent(new Event('resize'));
     verifier();
   }
+  // Montre ou la recopie au clavier en est, et la premiere faute.
+  function suivre(){
+    const cible=nu(info.mention),saisi=nu(mention.value),texte=info.mention;
+    let juste=0;
+    while(juste<saisi.length&&saisi[juste]===cible[juste])juste++;
+    let i=0;
+    for(let n=0;i<texte.length&&n<juste;i++)n+=nu(texte[i]).length;
+    document.getElementById('modele').innerHTML='<span class="fait">'+esc(texte.slice(0,i))+'</span>'+esc(texte.slice(i));
+    const suivi=document.getElementById('suivi'),faute=juste<saisi.length;
+    suivi.classList.toggle('faute',faute);
+    suivi.textContent=!saisi?''
+      :faute&&juste===cible.length?'Il y a du texte en trop à la fin.'
+      :faute?'Faute '+(i?'après « …'+texte.slice(Math.max(0,i-25),i).trim()+' »':'dès le début')+' : le texte continue par « '+texte.slice(i,i+25).trim()+'… ».'
+      :juste<cible.length?'Juste jusqu\'ici (partie en vert), continuez.'
+      :'✓ Mention complète.';
+  }
   document.getElementById('effacer').onclick=signature.effacer;
   if(paraphe)document.getElementById('effacer-paraphe').onclick=paraphe.effacer;
   if(mention){
-    mention.oninput=verifier;
+    mention.oninput=()=>{if(longue)suivre();verifier();};
     // La mention d'un engagement doit etre saisie par la personne elle-meme.
     if(longue)mention.onpaste=mention.ondrop=e=>e.preventDefault();
   }
