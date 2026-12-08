@@ -8,6 +8,7 @@
 <title>Signature de documents</title>
 <style>
   *{box-sizing:border-box}
+  [hidden]{display:none!important}
   body{margin:0;font-family:system-ui,-apple-system,Segoe UI,Arial,sans-serif;background:#f5f5f3;color:#1a1a1a;line-height:1.5}
   main{max-width:560px;margin:0 auto;padding:16px}
   .carte{background:#fff;border:1px solid #e5e5e0;border-radius:12px;padding:18px;margin-bottom:12px}
@@ -17,15 +18,31 @@
   button,.bouton{display:block;width:100%;border:1px solid #1D9E75;background:#1D9E75;color:#fff;border-radius:10px;padding:13px;font-size:15px;font-weight:600;text-align:center;text-decoration:none;cursor:pointer}
   button.secondaire{background:#fff;color:#1a1a1a;border-color:#d0d0ca}
   button:disabled{opacity:.45;cursor:default}
-  input[type=text]{width:100%;font-size:26px;letter-spacing:8px;text-align:center;padding:10px;border:1px solid #d0d0ca;border-radius:10px;margin-bottom:10px}
+  input[type=text],textarea,select{width:100%;font:inherit;font-size:16px;padding:10px;border:1px solid #d0d0ca;border-radius:10px;margin-bottom:10px;background:#fff;color:inherit}
+  input#code{font-size:26px;letter-spacing:8px;text-align:center}
   .doc{display:flex;align-items:center;gap:10px;justify-content:space-between;padding:10px 0;border-bottom:1px solid #eee}
   .doc a{flex:0 0 auto;border:1px solid #185FA5;color:#185FA5;border-radius:8px;padding:8px 16px;text-decoration:none;font-weight:600;font-size:14px}
   .lu{color:#0F6E56;font-size:12px}
   label.case{display:flex;gap:10px;align-items:flex-start;margin:14px 0;font-size:14px}
   label.case input{width:22px;height:22px;flex:0 0 auto}
   canvas{width:100%;height:180px;border:1.5px dashed #b0b0aa;border-radius:10px;background:#fff;touch-action:none;display:block}
+  canvas.paraphe{width:60%;height:110px}
+  .effacer{width:auto;padding:5px 14px;font-size:13px;margin:6px 0 14px}
+  .modele{background:#f5f5f3;border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:8px;user-select:none;-webkit-user-select:none}
   .erreur{background:#FCEBEB;color:#A32D2D;border-radius:10px;padding:10px 12px;font-size:14px;margin-bottom:12px}
   .ok{background:#E1F5EE;color:#0F6E56;border-radius:10px;padding:14px;font-weight:600}
+  main.large{max-width:860px}
+  .choix{display:flex;gap:8px;margin-bottom:10px}
+  .choix button{background:#fff;color:#1a1a1a;border-color:#d0d0ca;padding:10px;font-size:14px}
+  .choix button[aria-pressed=true]{background:#E1F5EE;color:#0F6E56;border-color:#1D9E75}
+  canvas.ecriture{height:468px;background:repeating-linear-gradient(to bottom,#fff 0,#fff 51px,#dfe4ea 51px,#dfe4ea 52px)}
+  .outils{display:flex;gap:8px}
+  .defaut{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-bottom:1px solid #eee}
+  .defaut img{width:84px;height:84px;object-fit:cover;border-radius:8px;flex:0 0 auto}
+  .defaut .texte{flex:1;min-width:0;overflow-wrap:anywhere;font-size:14px}
+  .defaut button{width:auto;padding:5px 12px;font-size:13px;flex:0 0 auto}
+  #apercu{max-width:100%;max-height:240px;border-radius:10px;display:block;margin-bottom:10px}
+  .etiquette{display:block;font-size:13px;color:#6b6b68;margin-bottom:4px}
 </style>
 </head>
 <body>
@@ -42,6 +59,7 @@ const boiteErreur=document.getElementById('erreur');
 let info=null,dossier=null,file=Promise.resolve();
 
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const nu=s=>String(s??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,'');
 function erreur(message){boiteErreur.textContent=message||'';boiteErreur.hidden=!message;if(message)window.scrollTo(0,0);}
 async function appel(action,donnees){
   let r;
@@ -51,13 +69,25 @@ async function appel(action,donnees){
   if(!r.ok)throw Object.assign(new Error(corps.erreur||'Une erreur est survenue.'),{status:r.status});
   return corps;
 }
-const entete=()=>`<div class="carte"><h1>Documents à lire et signer</h1>
+const acte=()=>info.nature==='acte';
+const constats=()=>info.nature==='constats';
+const entete=()=>constats()?`<div class="carte"><h1>Compléter l'état des lieux d'entrée</h1>
   <div>Bonjour <strong>${esc(info.nom)}</strong>,</div>
-  <div class="gris">${esc(info.bailleur)} vous remet les documents du logement ${esc(info.logement)}${info.role==='garant'?' (en tant que garant)':''}.</div></div>`;
+  <div class="gris">Signalez à ${esc(info.bailleur)} les défauts du logement ${esc(info.logement)} qui ne figurent pas dans l'état des lieux d'entrée : une photo et une description pour chacun. À envoyer au plus tard le ${esc(info.jusquau)}.</div></div>`
+  :`<div class="carte"><h1>${acte()?'Document':'Documents'} à lire et signer</h1>
+  <div>Bonjour <strong>${esc(info.nom)}</strong>,</div>
+  <div class="gris">${esc(info.bailleur)} vous remet ${acte()?'un document':'les documents'} concernant le logement ${esc(info.logement)}${info.role==='garant'?' (en tant que garant)':''}.</div></div>`;
 
 function ecranAccueil(){
-  page.innerHTML=entete()+`<div class="carte"><h2>Documents</h2><ul>${info.documents.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>
-    <div class="gris" style="margin-bottom:12px">Pour les ouvrir, un code va être envoyé à ${esc(info.email)}.</div>
+  document.querySelector('main').classList.remove('large');
+  if(constats()){
+    page.innerHTML=entete()+`<div class="carte"><div class="gris" style="margin-bottom:12px">Pour commencer, un code va être envoyé à ${esc(info.email)}.</div>
+      <button id="demander">Recevoir mon code</button></div>`;
+    document.getElementById('demander').onclick=demanderCode;
+    return;
+  }
+  page.innerHTML=entete()+`<div class="carte"><h2>${acte()?'Document':'Documents'}</h2><ul>${info.documents.map(t=>`<li>${esc(t)}</li>`).join('')}</ul>
+    <div class="gris" style="margin-bottom:12px">Pour ${acte()?"l'ouvrir":'les ouvrir'}, un code va être envoyé à ${esc(info.email)}.</div>
     <button id="demander">Recevoir mon code</button></div>`;
   document.getElementById('demander').onclick=demanderCode;
 }
@@ -70,49 +100,135 @@ function ecranCode(){
   page.innerHTML=entete()+`<div class="carte"><h2>Saisissez le code reçu par mail</h2>
     <div class="gris" style="margin-bottom:10px">Envoyé à ${esc(info.email)}. Pensez à regarder les courriers indésirables.</div>
     <input id="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" aria-label="Code à 6 chiffres">
-    <button id="valider">Ouvrir les documents</button>
+    <button id="valider">Ouvrir</button>
     <button id="renvoyer" class="secondaire" style="margin-top:8px">Recevoir un nouveau code</button></div>`;
   document.getElementById('renvoyer').onclick=demanderCode;
   document.getElementById('valider').onclick=async e=>{
     const code=document.getElementById('code').value.trim();
     if(!/^\d{6}$/.test(code)){erreur('Le code comporte 6 chiffres.');return;}
     e.target.disabled=true;erreur('');
-    try{dossier=await appel('ouvrir',{code});garder();ecranSignature();}
-    catch(x){erreur(x.message);e.target.disabled=false;}
+    try{
+      const r=await appel('ouvrir',{code});
+      if(r.exemplaires){ecranTermine(r.exemplaires,true);return;}
+      dossier=r;garder();
+      if(constats())ecranConstats();else ecranSignature();
+    }catch(x){erreur(x.message);e.target.disabled=false;}
   };
 }
 function garder(){try{sessionStorage.setItem(CLE,JSON.stringify(dossier));}catch(e){}}
 function oublier(){dossier=null;try{sessionStorage.removeItem(CLE);}catch(e){}}
 
+// Zone de dessin ; rend l'image rognee autour du trace.
+function zoneDessin(id,largeurMax,surChange,minimum=6){
+  const canvas=document.getElementById(id),ctx=canvas.getContext('2d');
+  const ratio=Math.min(window.devicePixelRatio||1,2);
+  let traits=[],courant=null,largeur=0;
+  const preparer=()=>{
+    largeur=canvas.clientWidth;
+    canvas.width=Math.round(largeur*ratio);canvas.height=Math.round(canvas.clientHeight*ratio);
+    ctx.setTransform(ratio,0,0,ratio,0,0);ctx.lineWidth=2.4;ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#0b1f4d';
+    traits.forEach(t=>{ctx.beginPath();ctx.moveTo(...t[0]);t.forEach(q=>ctx.lineTo(...q));ctx.stroke();});
+  };
+  // Apres une rotation de la tablette, le trace est reduit pour rester dans le cadre.
+  const ajuster=()=>{
+    if(!canvas.isConnected||!canvas.clientWidth||canvas.clientWidth===largeur)return;
+    const e=Math.min(1,canvas.clientWidth/largeur);
+    traits=traits.map(t=>t.map(([x,y])=>[x*e,y*e]));
+    preparer();
+  };
+  preparer();
+  window.addEventListener('resize',ajuster);
+  const pos=e=>{const r=canvas.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top];};
+  canvas.onpointerdown=e=>{ajuster();canvas.setPointerCapture(e.pointerId);courant=[pos(e)];traits.push(courant);ctx.beginPath();ctx.moveTo(...courant[0]);};
+  canvas.onpointermove=e=>{if(!courant)return;const q=pos(e);courant.push(q);ctx.lineTo(...q);ctx.stroke();};
+  canvas.onpointerup=canvas.onpointercancel=()=>{courant=null;surChange();};
+  return {
+    rempli:()=>traits.reduce((n,t)=>n+t.length-1,0)>=minimum,
+    effacer:()=>{traits=[];preparer();surChange();},
+    annuler:()=>{traits.pop();preparer();surChange();},
+    image:()=>{
+      const points=traits.flat(),xs=points.map(q=>q[0]),ys=points.map(q=>q[1]);
+      const x1=Math.min(...xs),y1=Math.min(...ys),x2=Math.max(...xs),y2=Math.max(...ys),marge=6;
+      const sx=Math.max(0,(x1-marge)*ratio),sy=Math.max(0,(y1-marge)*ratio);
+      const sl=Math.min(canvas.width-sx,(x2-x1+2*marge)*ratio),sh=Math.min(canvas.height-sy,(y2-y1+2*marge)*ratio);
+      const e=Math.min(1,largeurMax/sl);
+      const reduit=document.createElement('canvas');
+      reduit.width=Math.max(1,Math.round(sl*e));reduit.height=Math.max(1,Math.round(sh*e));
+      reduit.getContext('2d').drawImage(canvas,sx,sy,sl,sh,0,0,reduit.width,reduit.height);
+      return reduit.toDataURL('image/png');
+    },
+  };
+}
+
 function ecranSignature(){
-  page.innerHTML=entete()+`<div class="carte"><h2>1. Lisez chaque document</h2>
+  const complet=info.nature!=='attestation';
+  const longue=info.mention&&info.mention.length>40;
+  const accord=!complet?'Je reconnais avoir reçu les documents ci-dessus et en avoir pris connaissance.'
+    :(acte()?"J'ai lu le document en entier et j'accepte de le signer électroniquement."
+      :"Je reconnais avoir reçu les documents ci-dessus et en avoir pris connaissance.")
+     +' Mon paraphe sera apposé sur chaque page et ma signature à la fin.';
+  page.innerHTML=entete()+`<div class="carte"><h2>1. Lisez ${acte()?'le document':'chaque document'}</h2>
     ${dossier.documents.map((d,i)=>`<div class="doc"><div>${esc(d.titre)}<div class="lu" id="lu-${i}">${d.consulte?'✓ Ouvert':''}</div></div>
       <a href="${esc(d.url)}" target="_blank" rel="noopener noreferrer" data-i="${i}">Ouvrir</a></div>`).join('')}</div>
     <div class="carte"><h2>2. Signez</h2>
-    <label class="case"><input type="checkbox" id="coche"><span>Je reconnais avoir reçu les documents ci-dessus et en avoir pris connaissance.</span></label>
-    <div class="gris" style="margin-bottom:6px">Signez avec le doigt (ou la souris) dans le cadre :</div>
+    ${complet?`<div class="gris" style="margin-bottom:6px">Votre paraphe (vos initiales) :</div>
+      <canvas id="paraphe" class="paraphe" aria-label="Zone de paraphe"></canvas>
+      <button type="button" id="effacer-paraphe" class="secondaire effacer">Effacer le paraphe</button>`:''}
+    <div class="gris" style="margin-bottom:6px">Votre signature, avec le doigt (ou la souris) :</div>
     <canvas id="dessin" aria-label="Zone de signature"></canvas>
-    <button id="effacer" class="secondaire" style="margin:8px 0">Effacer</button>
+    <button type="button" id="effacer" class="secondaire effacer">Effacer la signature</button>
+    ${!complet?'':!longue?`<div class="gris" style="margin-bottom:6px">Écrivez la mention « ${esc(info.mention)} » :</div>
+      <input id="mention" type="text" autocomplete="off" aria-label="Mention à écrire">`
+      :`<div class="gris" style="margin-bottom:6px">Recopiez vous-même la mention suivante, en entier :</div>
+      <div class="modele">${esc(info.mention)}</div>
+      <div class="choix"><button type="button" id="mode-main">✍️ Écrire à la main</button><button type="button" id="mode-clavier">⌨️ Taper au clavier</button></div>
+      <div id="bloc-main" hidden><div class="gris" style="margin-bottom:6px">Avec un stylet ou le doigt, lisiblement. Une tablette est conseillée. Le bailleur relira votre texte.</div>
+        <canvas id="ecriture" class="ecriture" aria-label="Zone d'écriture de la mention"></canvas>
+        <div class="outils"><button type="button" id="annuler-trait" class="secondaire effacer">Annuler le dernier trait</button>
+        <button type="button" id="effacer-ecriture" class="secondaire effacer">Tout effacer</button></div></div>
+      <div id="bloc-clavier" hidden><textarea id="mention" rows="7" aria-label="Mention à recopier"></textarea></div>`}
+    <label class="case"><input type="checkbox" id="coche"><span>${accord}</span></label>
     <button id="signer" disabled>Signer</button>
     <div class="gris" id="manque" style="margin-top:8px"></div></div>`;
 
-  const canvas=document.getElementById('dessin'),ctx=canvas.getContext('2d');
-  const ratio=Math.min(window.devicePixelRatio||1,2);
-  canvas.width=Math.round(canvas.clientWidth*ratio);canvas.height=Math.round(canvas.clientHeight*ratio);
-  ctx.scale(ratio,ratio);ctx.lineWidth=2.2;ctx.lineCap='round';ctx.lineJoin='round';ctx.strokeStyle='#0b1f4d';
-  let trace=false,points=0;
-  const pos=e=>{const r=canvas.getBoundingClientRect();return[e.clientX-r.left,e.clientY-r.top];};
-  canvas.onpointerdown=e=>{trace=true;canvas.setPointerCapture(e.pointerId);ctx.beginPath();ctx.moveTo(...pos(e));};
-  canvas.onpointermove=e=>{if(!trace)return;ctx.lineTo(...pos(e));ctx.stroke();points++;};
-  canvas.onpointerup=canvas.onpointercancel=()=>{trace=false;verifier();};
-  document.getElementById('effacer').onclick=()=>{ctx.clearRect(0,0,canvas.width,canvas.height);points=0;verifier();};
+  const signature=zoneDessin('dessin',600,verifier);
+  const paraphe=complet?zoneDessin('paraphe',260,verifier):null;
+  const mention=document.getElementById('mention');
+  let aLaMain=false,ecriture=null;
+  function choisirMode(main){
+    aLaMain=main;
+    document.querySelector('main').classList.toggle('large',main);
+    document.getElementById('bloc-main').hidden=!main;
+    document.getElementById('bloc-clavier').hidden=main;
+    document.getElementById('mode-main').setAttribute('aria-pressed',main);
+    document.getElementById('mode-clavier').setAttribute('aria-pressed',!main);
+    // La zone d'ecriture n'a une taille qu'une fois affichee.
+    if(main&&!ecriture){
+      ecriture=zoneDessin('ecriture',1600,verifier,200);
+      document.getElementById('annuler-trait').onclick=ecriture.annuler;
+      document.getElementById('effacer-ecriture').onclick=ecriture.effacer;
+    }
+    // La largeur de la page change : les autres cadres suivent.
+    window.dispatchEvent(new Event('resize'));
+    verifier();
+  }
+  document.getElementById('effacer').onclick=signature.effacer;
+  if(paraphe)document.getElementById('effacer-paraphe').onclick=paraphe.effacer;
+  if(mention){
+    mention.oninput=verifier;
+    // La mention d'un engagement doit etre saisie par la personne elle-meme.
+    if(longue)mention.onpaste=mention.ondrop=e=>e.preventDefault();
+  }
   document.getElementById('coche').onchange=verifier;
 
   function verifier(){
     const manque=[];
-    if(!dossier.documents.every(d=>d.consulte))manque.push('ouvrir chaque document');
+    if(!dossier.documents.every(d=>d.consulte))manque.push(acte()?'ouvrir le document':'ouvrir chaque document');
+    if(paraphe&&!paraphe.rempli())manque.push('dessiner le paraphe');
+    if(!signature.rempli())manque.push('signer dans le cadre');
+    if(aLaMain){if(!ecriture||!ecriture.rempli())manque.push('écrire la mention en entier');}
+    else if(mention&&nu(mention.value)!==nu(info.mention))manque.push(longue?'recopier la mention en entier':'écrire la mention');
     if(!document.getElementById('coche').checked)manque.push('cocher la case');
-    if(points<12)manque.push('signer dans le cadre');
     document.getElementById('signer').disabled=manque.length>0;
     document.getElementById('manque').textContent=manque.length?'Il reste à : '+manque.join(', ')+'.':'';
   }
@@ -126,19 +242,154 @@ function ecranSignature(){
   }));
   document.getElementById('signer').onclick=async e=>{
     e.target.disabled=true;e.target.textContent='Enregistrement…';erreur('');
-    // Image reduite : suffisante pour l'attestation et legere a envoyer.
-    const reduit=document.createElement('canvas');
-    reduit.width=600;reduit.height=Math.round(600*canvas.height/canvas.width);
-    reduit.getContext('2d').drawImage(canvas,0,0,reduit.width,reduit.height);
     try{
       await file;
-      const r=await appel('signer',{session:dossier.session,lu:true,signature:reduit.toDataURL('image/png')});
+      const r=await appel('signer',{session:dossier.session,lu:true,signature:signature.image(),
+        ...(complet?{paraphe:paraphe.image(),...(aLaMain?{mention_image:ecriture.image()}:{mention:mention.value})}:{})});
       oublier();
+      document.querySelector('main').classList.remove('large');
+      if(r.attente){ecranAttente(r.attente);return;}
+      if(r.a_valider){ecranRelecture();return;}
+      if(r.a_produire){preparer(r.a_produire);return;}
       page.innerHTML=entete()+`<div class="carte"><div class="ok">✓ Votre signature est enregistrée.</div>
         <p class="gris">${r.copie?'Votre attestation vous a été envoyée par mail.':'Demandez votre attestation à votre bailleur.'} Vous pouvez fermer cette page.</p></div>`;
     }catch(x){e.target.textContent='Signer';e.target.disabled=false;surEchec(x);}
   };
-  verifier();
+  if(longue&&complet){
+    document.getElementById('mode-main').onclick=()=>choisirMode(true);
+    document.getElementById('mode-clavier').onclick=()=>choisirMode(false);
+    choisirMode(matchMedia('(pointer: coarse)').matches&&window.innerWidth>=600);
+  }else verifier();
+}
+function ecranRelecture(){
+  page.innerHTML=entete()+`<div class="carte"><div class="ok">✓ Signature enregistrée.</div>
+    <p class="gris">La mention écrite à la main doit être relue par le bailleur. L'exemplaire signé sera envoyé par mail après cette validation. Vous pouvez fermer cette page.</p></div>`;
+}
+function ecranAttente(noms){
+  page.innerHTML=entete()+`<div class="carte"><div class="ok">✓ Votre signature est enregistrée.</div>
+    <p class="gris">Signature encore attendue : ${esc(noms.join(', '))}. Votre exemplaire vous sera envoyé par mail dès que tout le monde aura signé. Vous pouvez fermer cette page.</p></div>`;
+}
+async function preparer(nombre){
+  erreur('');
+  const etape=texte=>{page.innerHTML=entete()+`<div class="carte"><div class="ok">✓ Votre signature est enregistrée.</div>
+    <p class="gris">${texte} Gardez cette page ouverte.</p></div>`;};
+  try{
+    for(let i=0;i<nombre;i++){etape(`Préparation de l'exemplaire ${i+1} sur ${nombre}…`);await appel('produire',{i});}
+    etape('Envoi par mail…');
+    const r=await appel('finaliser');
+    ecranTermine(r.exemplaires||[],false,r.copie);
+  }catch(x){
+    erreur(x.message);
+    page.innerHTML=entete()+`<div class="carte"><div class="ok">✓ Votre signature est enregistrée.</div>
+      <p class="gris">La préparation des exemplaires a été interrompue.</p><button id="reprendre">Reprendre</button></div>`;
+    document.getElementById('reprendre').onclick=()=>preparer(nombre);
+  }
+}
+function ecranTermine(exemplaires,retour,copie){
+  erreur('');
+  page.innerHTML=entete()+`<div class="carte"><div class="ok">✓ ${retour?'Documents signés.':'Signature terminée.'}</div>
+    ${!retour?`<p class="gris">${copie===false?"Le mail n'est pas parti : téléchargez vos exemplaires ci-dessous.":'Un mail de confirmation vous a été envoyé.'}</p>`:''}
+    ${exemplaires.map(d=>`<div class="doc"><div>${esc(d.titre)}</div><a href="${esc(d.url)}" rel="noopener noreferrer">Télécharger</a></div>`).join('')}
+    ${exemplaires.length?'<p class="gris">Conservez ces fichiers : ce sont vos exemplaires.</p>':''}</div>`;
+}
+// ── Defauts a ajouter a l'etat des lieux d'entree ──
+function reduirePhoto(fichier){
+  return new Promise((ok,rate)=>{
+    const adresse=URL.createObjectURL(fichier),img=new Image();
+    img.onload=()=>{
+      const e=Math.min(1,1400/Math.max(img.naturalWidth,img.naturalHeight));
+      const c=document.createElement('canvas');
+      c.width=Math.max(1,Math.round(img.naturalWidth*e));c.height=Math.max(1,Math.round(img.naturalHeight*e));
+      const ctx=c.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,c.width,c.height);ctx.drawImage(img,0,0,c.width,c.height);
+      URL.revokeObjectURL(adresse);ok(c.toDataURL('image/jpeg',0.72));
+    };
+    img.onerror=()=>{URL.revokeObjectURL(adresse);rate(new Error('Photo illisible : choisissez une photo au format JPEG ou PNG.'));};
+    img.src=adresse;
+  });
+}
+function ecranConstats(){
+  const pieces=dossier.pieces.includes('Autre')?dossier.pieces:[...dossier.pieces,'Autre'];
+  let photo=null;
+  page.innerHTML=entete()+`<div class="carte"><h2>Défauts à envoyer</h2><div id="liste"></div></div>
+    <div class="carte"><h2>Ajouter un défaut</h2>
+      <label class="etiquette" for="piece">Pièce</label>
+      <select id="piece"><option value="">Choisir…</option>${pieces.map(x=>`<option>${esc(x)}</option>`).join('')}</select>
+      <label class="etiquette" for="photo">Photo du défaut</label>
+      <input id="photo" type="file" accept="image/*" style="margin-bottom:10px;max-width:100%">
+      <img id="apercu" alt="Photo choisie" hidden>
+      <label class="etiquette" for="description">Description du défaut (obligatoire)</label>
+      <textarea id="description" rows="3" maxlength="600" placeholder="Ex. : carreau fêlé sous la fenêtre"></textarea>
+      <button type="button" id="ajouter" class="secondaire" disabled>Ajouter ce défaut</button>
+      <div class="gris" id="manque" style="margin-top:8px"></div></div>
+    <div class="carte"><button type="button" id="envoyer">Envoyer au bailleur</button>
+      <div class="gris" style="margin-top:8px">Après l'envoi, la liste ne peut plus être modifiée.</div></div>`;
+  const piece=document.getElementById('piece'),description=document.getElementById('description'),champ=document.getElementById('photo');
+  const apercu=document.getElementById('apercu'),ajouter=document.getElementById('ajouter'),envoyer=document.getElementById('envoyer');
+  let confirme=false,occupe=false;
+
+  function verifier(){
+    const manque=[];
+    if(!piece.value)manque.push('choisir la pièce');
+    if(!photo)manque.push('prendre la photo');
+    if(description.value.trim().length<5)manque.push('décrire le défaut');
+    ajouter.disabled=occupe||manque.length>0;
+    const commence=piece.value||photo||description.value;
+    document.getElementById('manque').textContent=commence&&manque.length?'Il reste à : '+manque.join(', ')+'.':'';
+    envoyer.disabled=occupe||!dossier.constats.length;
+    confirme=false;envoyer.textContent='Envoyer au bailleur';
+  }
+  function lister(){
+    document.getElementById('liste').innerHTML=dossier.constats.length?dossier.constats.map((x,i)=>`<div class="defaut">
+        <img src="${esc(x.url)}" alt="Défaut ${i+1}"><div class="texte"><strong>${esc(x.piece)}</strong><br>${esc(x.description)}</div>
+        <button type="button" class="secondaire" data-retirer="${esc(x.id)}">Retirer</button></div>`).join('')
+      :'<div class="gris">Aucun pour le moment.</div>';
+    document.querySelectorAll('[data-retirer]').forEach(b=>b.onclick=()=>agir(async()=>{
+      dossier.constats=(await appel('retirer',{session:dossier.session,id:b.dataset.retirer})).constats;
+    }));
+    verifier();
+  }
+  async function agir(action){
+    if(occupe)return;
+    occupe=true;erreur('');verifier();
+    try{await action();garder();occupe=false;lister();}
+    catch(x){occupe=false;verifier();surEchec(x);}
+  }
+  piece.onchange=description.oninput=verifier;
+  champ.onchange=async()=>{
+    erreur('');photo=null;apercu.hidden=true;
+    const f=champ.files[0];
+    if(f){
+      try{photo=await reduirePhoto(f);apercu.src=photo;apercu.hidden=false;}
+      catch(x){champ.value='';erreur(x.message);}
+    }
+    verifier();
+  };
+  ajouter.onclick=()=>agir(async()=>{
+    ajouter.textContent='Envoi de la photo…';
+    try{
+      dossier.constats=(await appel('ajouter',{session:dossier.session,piece:piece.value,description:description.value.trim(),photo})).constats;
+      photo=null;champ.value='';apercu.hidden=true;piece.value='';description.value='';
+    }finally{ajouter.textContent='Ajouter ce défaut';}
+  });
+  envoyer.onclick=async()=>{
+    if(photo||description.value.trim()){erreur("Un défaut est en cours de saisie : ajoutez-le, ou videz sa photo et sa description, avant d'envoyer.");return;}
+    if(!confirme){
+      confirme=true;erreur('');
+      envoyer.textContent=`Confirmer l'envoi de ${dossier.constats.length} défaut${dossier.constats.length>1?'s':''}`;
+      return;
+    }
+    occupe=true;envoyer.disabled=true;envoyer.textContent='Envoi…';
+    try{
+      const r=await appel('deposer',{session:dossier.session});
+      oublier();ecranDepose(r.le,false,r.copie);
+    }catch(x){occupe=false;verifier();surEchec(x);}
+  };
+  lister();
+}
+function ecranDepose(le,traite,copie){
+  erreur('');
+  page.innerHTML=entete()+`<div class="carte"><div class="ok">✓ Défauts envoyés le ${esc(le)}.</div>
+    <p class="gris">${traite?'Le bailleur a répondu : consultez votre boîte mail.':(copie===false?"Le mail de confirmation n'est pas parti. ":copie?'Un récapitulatif vous a été envoyé par mail. ':'')+'Le bailleur vous répondra par mail pour chaque défaut.'}</p></div>`;
 }
 function surEchec(x){
   if(x.status===401){oublier();ecranAccueil();}
@@ -149,7 +400,28 @@ function surEchec(x){
   if(!jeton){page.innerHTML='';erreur('Lien incomplet : ouvrez le lien reçu par mail.');return;}
   try{
     info=await appel('voir');
-    if(info.signe_le){oublier();page.innerHTML=entete()+`<div class="carte"><div class="ok">✓ Documents signés le ${esc(info.signe_le)}.</div></div>`;return;}
+    if(constats()){
+      document.title="État des lieux d'entrée";
+      if(info.depose_le){oublier();ecranDepose(info.depose_le,info.traite);return;}
+      try{dossier=JSON.parse(sessionStorage.getItem(CLE));}catch(e){dossier=null;}
+      if(!dossier?.session){ecranAccueil();return;}
+      // Les liens des photos sont renouveles a chaque ouverture.
+      try{Object.assign(dossier,await appel('constats',{session:dossier.session}));ecranConstats();}
+      catch(x){if(x.status===401){oublier();ecranAccueil();}else throw x;}
+      return;
+    }
+    if(info.signe_le){
+      oublier();
+      if(info.nature!=='attestation'&&info.finalise){
+        page.innerHTML=entete()+`<div class="carte"><div class="ok">✓ Signé le ${esc(info.signe_le)}.</div>
+          <p class="gris">Pour télécharger vos exemplaires, un code va être envoyé à ${esc(info.email)}.</p><button id="demander">Recevoir mon code</button></div>`;
+        document.getElementById('demander').onclick=demanderCode;
+      }else if(info.attente.length)ecranAttente(info.attente);
+      else if(info.a_valider)ecranRelecture();
+      else if(info.nature!=='attestation')preparer(info.documents.length);
+      else page.innerHTML=entete()+`<div class="carte"><div class="ok">✓ Documents signés le ${esc(info.signe_le)}.</div></div>`;
+      return;
+    }
     try{dossier=JSON.parse(sessionStorage.getItem(CLE));}catch(e){dossier=null;}
     if(dossier?.session)ecranSignature();else ecranAccueil();
   }catch(x){page.innerHTML='';erreur(x.message);}

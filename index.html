@@ -902,13 +902,25 @@ function findLogementFiche(bienStr){
   const norm=normBienSep(bienStr);
   return (S.logementFiches||[]).find(f=>normBienSep(f.bien)===norm);
 }
-// ── Signature electronique des documents (page publique signer.html) ──
-// Reservee a l'administrateur ; la fonction serveur "signature" envoie les mails.
+// ── Signature electronique a distance (page publique signer.html) ──
+// Reservee a l'administrateur ; la fonction serveur "signature" envoie les mails,
+// appose paraphes et signatures, puis range l'exemplaire signe.
 async function chargerSignatures(){
   const r=await sb.from('signature_demandes')
-    .select('id,tenant_id,role,nom,email,documents,envoye_le,ouvert_le,signe_le,annule_le,expire_le,attestation_url,cree_le')
+    .select('id,lot,tenant_id,role,nom,email,documents,nature,type_acte,reference_id,envoye_le,ouvert_le,signe_le,finalise_le,annule_le,expire_le,exemplaires,attestation_url,mention_chemin,mention_validee_le,mention_attendue,constats,depose_le,traite_le,cree_le')
     .order('cree_le',{ascending:false});
   S.signatures=r.error?[]:(r.data||[]);
+}
+// Un document signe a distance est range par le serveur : on relit ce qui l'affiche.
+async function relireDocumentsLocataire(t){
+  const[docs,fiche,edls]=await Promise.all([
+    sb.from('bien_documents').select('*').order('created_at',{ascending:false}),
+    sb.from('tenants').select('bail_url,edl_url').eq('id',t.id).single(),
+    sb.from('logement_edl').select('*').order('created_at',{ascending:false}),
+  ]);
+  if(!docs.error&&docs.data)S.bienDocuments=docs.data;
+  if(!fiche.error&&fiche.data)Object.assign(t,fiche.data);
+  if(!edls.error&&edls.data)S.logementEdl=edls.data;
 }
 async function appelSignature(corps){
   const jeton=await window.GMAOSession?.jeton();
@@ -922,6 +934,9 @@ async function appelSignature(corps){
 function expediteurSignature(logement){
   return dubailFilter(logement||'')?{name:'J&A SAVADUR',email:'savadur56@gmail.com'}:{name:'Antoine JOSSE',email:ALERT_EMAIL};
 }
+function escSig(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+const ADRESSE_MAIL=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const LIBELLE_ACTE={bail:'Bail',edl:'État des lieux',complement:"Complément d'état des lieux",caution:'Acte de cautionnement'};
 // Diagnostics, ERP et etats des lieux proposes a la signature d'un locataire.
 function documentsASigner(t){
   const liste=[],vus=new Set();
@@ -934,33 +949,67 @@ function documentsASigner(t){
   otherDocs.filter(d=>/diagnosti|état des lieux/i.test(d.type||'')).forEach(d=>ajouter(d.type+(d.date?' du '+dateLabel(d.date):''),d.document_url,false));
   return liste;
 }
+function dernierMail(t,role,nom){
+  return (S.signatures||[]).find(s=>s.tenant_id===t.id&&s.role===role&&(!nom||s.nom===nom))?.email||'';
+}
 function signatairesProposes(t){
-  const dernier=(role,nom)=>(S.signatures||[]).find(s=>s.tenant_id===t.id&&s.role===role&&(!nom||s.nom===nom));
-  const garant=dernier('garant');
+  const garant=(S.signatures||[]).find(s=>s.tenant_id===t.id&&s.role==='garant');
+  const mailGarant=garant?.email||t.bail_data?.gar_email||'';
   return [
     {role:'locataire',nom:t.nom||'',email:t.email||'',coche:true},
-    ...(Array.isArray(t.colocataires)?t.colocataires:[]).filter(c=>c?.nom).map(c=>({role:'colocataire',nom:c.nom,email:dernier('colocataire',c.nom)?.email||'',coche:false})),
-    {role:'garant',nom:t.garant_nom||garant?.nom||'',email:garant?.email||'',coche:!!(t.garant_nom&&garant?.email)},
+    ...(Array.isArray(t.colocataires)?t.colocataires:[]).filter(c=>c?.nom).map(c=>({role:'colocataire',nom:c.nom,email:dernierMail(t,'colocataire',c.nom),coche:false})),
+    {role:'garant',nom:t.garant_nom||garant?.nom||'',email:mailGarant,coche:!!(t.garant_nom&&mailGarant)},
   ];
+}
+const urlCoffre=c=>SUPABASE_URL+'/storage/v1/object/public/documents-locataires/'+c;
+const mentionARelire=x=>!!x.mention_chemin&&!x.mention_validee_le&&!x.finalise_le&&!x.annule_le;
+// Demande de defauts a ajouter a l'etat des lieux d'entree.
+function ligneConstatsHtml(s){
+  const nb=(s.constats?.items||[]).length;
+  const expire=!s.depose_le&&new Date(s.expire_le)<new Date();
+  const etat=s.annule_le?'Annulée'
+    :s.traite_le?`<span style="color:var(--green-text)">✓ Répondu le ${dateLabel(s.traite_le)}</span> · ${nb} défaut(s)`
+    :s.depose_le?`<span style="color:var(--red);font-weight:600">${nb} défaut(s) reçu(s) le ${dateLabel(s.depose_le)} : à examiner</span>`
+    :!s.envoye_le?'<span style="color:var(--red)">Mail non parti</span>'
+    :expire?'<span style="color:var(--red)">Date limite passée, rien reçu</span>'
+    :`Envoyé le ${dateLabel(s.envoye_le)} · ${s.ouvert_le?'ouvert, rien envoyé':'pas encore ouvert'} · jusqu'au ${dateLabel(s.expire_le)}`;
+  return `<div class="row" style="flex-wrap:wrap">
+    <div class="fg"><div class="fgs" style="font-size:12px"><b>Défauts à l'entrée</b> — ${escSig(s.nom)}</div><div class="fgsub">${etat}</div></div>
+    ${s.depose_le&&!s.annule_le?`<button type="button" class="btn btn-sm${s.traite_le?'':' btn-p'}" data-constats-examen="${s.id}">${s.traite_le?'👁 Voir':'Examiner'}</button>`:''}
+    ${!s.depose_le&&!s.annule_le?`${expire?'':`<button type="button" class="btn btn-sm" data-signature-relancer="${s.id}">Relancer</button>`}
+      <button type="button" class="btn btn-d btn-sm" data-signature-annuler="${s.id}" title="Annuler la demande">✕</button>`:''}
+  </div>`;
 }
 function signaturesHtml(t){
   const lignes=(S.signatures||[]).filter(s=>s.tenant_id===t.id);
+  const aUnEdl=(S.logementEdl||[]).some(e=>e.tenant_id===t.id);
   return `<div class="card" style="padding:12px;margin-top:10px">
-    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px">
-      <div class="sec" style="margin:0">✍️ Signature des documents</div>
-      <button type="button" class="btn btn-sm btn-p" data-signature-nouvelle="${t.id}">Faire signer</button>
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap">
+      <div class="sec" style="margin:0">✍️ Signature à distance</div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn btn-sm" data-constats-demande="${t.id}">📷 Demander les défauts au locataire</button>
+        ${aUnEdl?`<button type="button" class="btn btn-sm" data-complement-edl="${t.id}">➕ Complément d'état des lieux</button>`:''}
+        <button type="button" class="btn btn-sm btn-p" data-signature-nouvelle="${t.id}">Faire signer des documents</button>
+      </div>
     </div>
     ${lignes.map(s=>{
+      if(s.nature==='constats')return ligneConstatsHtml(s);
       const expire=!s.signe_le&&new Date(s.expire_le)<new Date();
-      const etat=s.signe_le?`<span style="color:var(--green-text)">✓ Signé le ${dateLabel(s.signe_le)}</span>`
-        :s.annule_le?'Annulée'
+      const duLot=s.nature==='acte'?lignes.filter(x=>x.lot===s.lot&&!x.annule_le):[s];
+      const aTerminer=s.signe_le&&!s.finalise_le&&!s.annule_le&&s.nature!=='attestation'&&duLot.every(x=>x.signe_le&&!mentionARelire(x));
+      const etat=s.annule_le?'Annulée'
+        :s.signe_le?`<span style="color:var(--green-text)">✓ Signé le ${dateLabel(s.signe_le)}</span>${s.nature==='acte'&&!duLot.every(x=>x.signe_le)?' · en attente des autres':''}${mentionARelire(s)?' · <span style="color:var(--red);font-weight:600">mention manuscrite à relire</span>':''}`
         :!s.envoye_le?'<span style="color:var(--red)">Mail non parti</span>'
         :expire?'<span style="color:var(--red)">Lien expiré</span>'
         :`Envoyé le ${dateLabel(s.envoye_le)} · ${s.ouvert_le?'ouvert, pas encore signé':'pas encore ouvert'}`;
-      return `<div class="row">
-        <div class="fg"><div class="fgs" style="font-size:12px">${escSig(s.nom)} <span style="color:var(--text2)">(${s.role})</span></div>
+      const exemplaires=s.annule_le?[]:Object.entries(s.exemplaires||{});
+      return `<div class="row" style="flex-wrap:wrap">
+        <div class="fg"><div class="fgs" style="font-size:12px">${s.type_acte?'<b>'+LIBELLE_ACTE[s.type_acte]+'</b> — ':''}${escSig(s.nom)} <span style="color:var(--text2)">(${s.role})</span></div>
           <div class="fgsub">${etat} · ${(s.documents||[]).length} document(s)</div></div>
+        ${mentionARelire(s)?`<button type="button" class="btn btn-sm btn-p" data-mention-relire="${s.id}">Relire la mention</button>`:''}
+        ${exemplaires.map(([i,c])=>`<a href="${urlCoffre(c.chemin)}" target="_blank" class="btn btn-sm" title="${escSig(s.documents?.[i]?.titre)}">📄 Signé${exemplaires.length>1?' '+(Number(i)+1):''}</a>`).join('')}
         ${s.attestation_url?`<a href="${s.attestation_url}" target="_blank" class="btn btn-sm">👁 Attestation</a>`:''}
+        ${aTerminer?`<button type="button" class="btn btn-sm btn-p" data-signature-terminer="${s.id}">Terminer</button>`:''}
         ${!s.signe_le&&!s.annule_le?`<button type="button" class="btn btn-sm" data-signature-relancer="${s.id}">Relancer</button>
           <button type="button" class="btn btn-d btn-sm" data-signature-annuler="${s.id}" title="Annuler la demande">✕</button>`:''}
       </div>`;
@@ -968,12 +1017,481 @@ function signaturesHtml(t){
     ${!lignes.length?'<div style="font-size:11px;color:var(--text2)">Aucune demande envoyée.</div>':''}
   </div>`;
 }
-function escSig(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+
+// ── Envoi d'un acte (bail, etat des lieux, complement, caution) ──
+function bilanEnvoi(resultats){
+  const rates=resultats.filter(x=>!x.envoye);
+  return rates.length?'Mail non parti pour : '+rates.map(x=>x.nom+' — '+x.erreur).join(' ; '):'✓ Mail envoyé à '+[...new Set(resultats.map(x=>x.nom))].join(', ');
+}
+function verifierSignataires(liste){
+  const faux=liste.find(s=>!s.nom||!ADRESSE_MAIL.test(s.email));
+  if(faux)throw new Error('Renseignez le nom et une adresse mail correcte pour le '+faux.role+(faux.nom?' ('+faux.nom+')':'')+'.');
+  return liste;
+}
+async function envoyerActe({tenant,type,reference,titre,octets,chemin,signataires}){
+  const blob=new Blob([octets],{type:'application/pdf'});
+  const{error}=await sb.storage.from('documents-locataires').upload(chemin,blob,{contentType:'application/pdf',cacheControl:'0'});
+  if(error)throw new Error('Envoi du fichier impossible : '+error.message);
+  const{data:pub}=sb.storage.from('documents-locataires').getPublicUrl(chemin);
+  const r=await appelSignature({action:'creer',nature:'acte',type_acte:type,reference_id:reference,tenant_id:tenant.id,
+    documents:[{titre,url:pub.publicUrl}],signataires,expediteur:expediteurSignature(tenant.logement)});
+  return r.resultats;
+}
+// Un champ « adresse mail » par signataire d'un acte.
+function champsMails(liste){
+  return `<div class="g2c">${liste.map(x=>`<div class="form-group"><label>Mail — ${escSig(x.label)}</label><input id="${x.id}" type="email" value="${escSig(x.valeur)}"></div>`).join('')}</div>`;
+}
+function blocDistanceHtml(t,prefixe,bouton,desactive){
+  const exp=expediteurSignature(t.logement);
+  const champs=[{id:prefixe+'-mail-bailleur',label:'bailleur (vous)',valeur:exp.email}];
+  if(prefixe!=='bail')champs.push({id:prefixe+'-mail-locataire',label:'locataire',valeur:t.email||''});
+  (t.colocataires||[]).forEach((c,i)=>champs.push({id:prefixe+'-mail-coloc-'+i,label:c.nom||'co-preneur',valeur:t.bail_data?.coloc_emails?.[i]||dernierMail(t,'colocataire',c.nom)}));
+  return `<div class="card" style="padding:12px;margin-top:12px">
+    <div class="sec" style="margin:0 0 6px">✉️ Ou faire signer à distance</div>
+    <div style="font-size:11px;color:var(--text2);margin-bottom:8px">Chacun reçoit un lien par mail, paraphe et signe depuis son téléphone. Le document signé est créé et rangé après la dernière signature. Les cadres de signature ci-dessus restent vides.</div>
+    ${champsMails(champs)}
+    <button type="button" class="btn btn-sm btn-p" id="${bouton}" style="width:100%" ${desactive?'disabled':''}>✉️ Envoyer à signer</button>
+  </div>`;
+}
+function signatairesDistance(t,prefixe,nomBailleur,nomLocataire,mailLocataire){
+  const v=id=>document.getElementById(id)?.value.trim()||'';
+  const liste=[
+    {role:'bailleur',nom:nomBailleur,email:v(prefixe+'-mail-bailleur')},
+    {role:'locataire',nom:nomLocataire,email:mailLocataire},
+    ...(t.colocataires||[]).map((c,i)=>({role:'colocataire',nom:(c.nom||'').trim(),email:v(prefixe+'-mail-coloc-'+i)})),
+  ];
+  return liste;
+}
+const MM=72/25.4;
+
+// ── Acte de cautionnement ──
+function nombreEnLettres(n){
+  const U=['zéro','un','deux','trois','quatre','cinq','six','sept','huit','neuf','dix','onze','douze','treize','quatorze','quinze','seize'];
+  const D=['','dix','vingt','trente','quarante','cinquante','soixante'];
+  const deux=(x,fin)=>{
+    if(x<17)return U[x];
+    if(x<20)return 'dix-'+U[x-10];
+    const d=Math.floor(x/10),u=x%10;
+    if(d<7)return D[d]+(u===1?' et un':u?'-'+U[u]:'');
+    if(d===7)return 'soixante'+(x===71?' et onze':'-'+deux(x-60));
+    if(x===80)return 'quatre-vingt'+(fin?'s':'');
+    return 'quatre-vingt-'+deux(x-80);
+  };
+  const trois=(x,fin)=>{
+    const c=Math.floor(x/100),r=x%100;
+    let s=c?(c>1?U[c]+' ':'')+'cent'+(c>1&&!r&&fin?'s':''):'';
+    if(r)s+=(s?' ':'')+deux(r,fin);
+    return s;
+  };
+  n=Math.round(n);
+  if(!n)return 'zéro';
+  const m=Math.floor(n/1000),r=n%1000;
+  let s=m?(m>1?trois(m,false)+' ':'')+'mille':'';
+  if(r)s+=(s?' ':'')+trois(r,true);
+  return s;
+}
+const montantTexte=n=>new Intl.NumberFormat('fr-FR',{maximumFractionDigits:2}).format(n||0).replace(/\s/g,' ');
+// Montant et fin d'engagement proposes : 36 mois de loyer et charges, jusqu'au terme
+// du bail et de deux reconductions.
+function cautionParDefaut(bail){
+  const mensuel=(Number(bail.loyer_ref)||0)+(Number(bail.charges)||0);
+  const annees=parseInt(bail.duree,10)||3;
+  let fin='';
+  if(bail.date_entree){
+    const d=new Date(bail.date_entree+'T12:00:00');
+    d.setFullYear(d.getFullYear()+annees*3);d.setDate(d.getDate()-1);
+    fin=d.toISOString().slice(0,10);
+  }
+  return {montant:Math.round(mensuel*36),fin};
+}
+function mentionCaution(bail){
+  const montant=Math.round(Number(bail.caution_montant)||0);
+  const b=bail.bailleur_nom,l=bail.loc_nom;
+  return `Je m'engage en qualité de caution à payer à ${b} ce que lui doit ${l} en cas de défaillance de celui-ci, dans la limite de ${nombreEnLettres(montant)} euros (${montantTexte(montant)} euros) en principal et accessoires. Je reconnais ne pouvoir exiger de ${b} qu'il poursuive d'abord ${l} ni qu'il divise ses poursuites entre les cautions.`;
+}
+function cautionManques(bail){
+  const m=[];
+  if(!bail.gar_nom)m.push('le nom du garant');
+  if(!bail.gar_adr)m.push("l'adresse du garant");
+  if(!bail.bailleur_nom)m.push('le nom du bailleur');
+  if(!bail.loc_nom)m.push('le nom du locataire');
+  if(!(Number(bail.loyer_ref)>0))m.push('le loyer');
+  if(!(Number(bail.caution_montant)>0)||Number(bail.caution_montant)>999999)m.push('le montant maximal garanti');
+  if(!bail.caution_fin)m.push("la date de fin de l'engagement");
+  if(!m.length&&mentionCaution(bail).length>600)m.push('des noms plus courts (mention trop longue)');
+  return m;
+}
+// Acte complet (art. 2297 du Code civil et art. 22-1 de la loi du 6 juillet 1989).
+// Imprime, il se signe a la main ; envoye a distance, la caution ecrit la mention a
+// l'ecran (relue par le bailleur) ou la tape au clavier.
+function genCautionPDF(bail,tenant,aDistance){
+  const {jsPDF}=window.jspdf;
+  const doc=new jsPDF({unit:'mm',format:'a4'});
+  const pageW=210,pageH=297,marginX=20;
+  const avecPied=dubailFilter(tenant?.logement||bail.adresse||'');
+  const marginBottom=avecPied?9+PIED_SAVADUR_HAUTEUR+4:22;
+  const habitation=bail.type_bail!=='commercial';
+  const dl=d=>d?new Date(d+'T12:00:00').toLocaleDateString('fr-FR'):'—';
+  const euros=n=>montantTexte(Number(n)||0)+' €';
+  let y=20;
+  const place=h=>{if(y+h>pageH-marginBottom){doc.addPage();y=20;}};
+  const titre=txt=>{place(14);y+=2;doc.setFont('helvetica','bold');doc.setFontSize(11);doc.text(txt,marginX,y);y+=6;doc.setFont('helvetica','normal');doc.setFontSize(10);};
+  const para=(txt,style)=>{
+    doc.setFont('helvetica',style||'normal');
+    doc.splitTextToSize(txt,pageW-2*marginX).forEach(l=>{place(5);doc.text(l,marginX,y);y+=5;});
+    y+=1.5;doc.setFont('helvetica','normal');
+  };
+  doc.setFont('helvetica','bold');doc.setFontSize(15);
+  doc.text('ACTE DE CAUTIONNEMENT SOLIDAIRE',pageW/2,y,{align:'center'});y+=6;
+  doc.setFont('helvetica','normal');doc.setFontSize(9);
+  doc.text(habitation?"Bail d'habitation — article 2297 du Code civil et article 22-1 de la loi n° 89-462 du 6 juillet 1989":'Bail commercial — article 2297 du Code civil',pageW/2,y,{align:'center'});y+=6;
+  doc.setFontSize(10);
+
+  titre('1. La caution');
+  para(bail.gar_nom+(bail.gar_nais?', né(e) le '+dl(bail.gar_nais)+(bail.gar_lieu_nais?' à '+bail.gar_lieu_nais:''):'')+', demeurant '+bail.gar_adr+(bail.gar_lien?' ('+bail.gar_lien+' du locataire)':'')+'.');
+  titre('2. Le bailleur (créancier)');
+  para(bail.bailleur_nom+(bail.bailleur_rep?', représenté par '+bail.bailleur_rep:'')+', domicilié '+(bail.bailleur_adr||'—')+'.');
+  titre('3. Le locataire (débiteur)');
+  para(bail.loc_nom+'.');
+  titre('4. Le contrat de location garanti');
+  para('Logement : '+(bail.adresse||tenant?.logement||'—')+(bail.appt?', '+bail.appt:'')+(bail.etage?', '+bail.etage:'')+'. Prise d\'effet le '+dl(bail.date_entree)+', durée '+(bail.duree||'—')+'.');
+  para('Loyer mensuel '+(habitation?'hors charges':'hors taxes')+' : '+euros(bail.loyer_ref)+' ('+nombreEnLettres(bail.loyer_ref)+' euros). Charges mensuelles : '+euros(bail.charges)+'. Dépôt de garantie : '+euros(bail.caution)+'.');
+  para('Révision du loyer : '+(bail.date_revision||bail.irl_trimestre
+    ?'chaque année à la date du '+(bail.date_revision||'—')+", selon la variation de l'indice de référence des loyers publié par l'INSEE, trimestre de référence : "+(bail.irl_trimestre||'—')+'.'
+    :'le contrat de location ne prévoit pas de révision.'));
+  titre("5. Étendue de l'engagement");
+  para("La caution garantit le paiement des loyers, charges et taxes récupérables, régularisations, réparations locatives, indemnités d'occupation, intérêts et frais de procédure dus par le locataire au titre de ce contrat et de ses reconductions ou renouvellements, dans la limite d'un montant maximal, en principal et accessoires, de "+nombreEnLettres(bail.caution_montant)+' euros ('+euros(bail.caution_montant)+').');
+  titre('6. Durée');
+  para("L'engagement est pris pour une durée déterminée, jusqu'au "+dl(bail.caution_fin)+" inclus. La caution reste tenue des sommes nées avant cette date, dans la limite du montant ci-dessus.");
+  if((tenant?.colocataires||[]).some(c=>c.nom)&&habitation){
+    para("Colocation (article 8-1 de la loi du 6 juillet 1989) : le colocataire pour lequel la caution s'engage est "+bail.loc_nom+". La solidarité de ce colocataire et celle de la caution prennent fin à la date d'effet de son congé régulièrement délivré, lorsqu'un nouveau colocataire figure au bail ; à défaut, elles s'éteignent au plus tard six mois après la date d'effet du congé.");
+  }
+  titre('7. Solidarité');
+  para('La caution est solidaire du locataire : elle renonce aux bénéfices de discussion et de division. Le bailleur peut lui demander directement le paiement des sommes dues, sans poursuivre d\'abord le locataire.');
+  if(habitation){
+    titre('8. Reproduction de l\'avant-dernier alinéa de l\'article 22-1 de la loi du 6 juillet 1989');
+    para('« Lorsque le cautionnement d\'obligations résultant d\'un contrat de location conclu en application du présent titre ne comporte aucune indication de durée ou lorsque la durée du cautionnement est stipulée indéterminée, la caution peut le résilier unilatéralement. La résiliation prend effet au terme du contrat de location, qu\'il s\'agisse du contrat initial ou d\'un contrat reconduit ou renouvelé, au cours duquel le bailleur reçoit notification de la résiliation. »','italic');
+  }
+  titre((habitation?'9':'8')+'. Déclarations de la caution');
+  para("La caution déclare connaître la nature et l'étendue de son engagement et avoir reçu un exemplaire du contrat de location.");
+
+  // Mention, saisie ou ecrite par la caution elle-meme.
+  place(aDistance?165:118);
+  titre('Mention apposée par la caution elle-même');
+  doc.setFontSize(8.5);doc.setTextColor(110,110,110);
+  para((aDistance?'Texte à écrire à la main à l’écran, ou à saisir au clavier : ':'Texte à recopier à la main : ')+mentionCaution(bail));
+  doc.setTextColor(0,0,0);doc.setFontSize(10);
+  const page=doc.getNumberOfPages()-1;
+  const hauteur=aDistance?90:45;
+  doc.setDrawColor(150,150,150);doc.rect(marginX,y,pageW-2*marginX,hauteur);
+  const mention={page,x:(marginX+3)*MM,y:(pageH-y-hauteur+2)*MM,w:(pageW-2*marginX-6)*MM,h:(hauteur-4)*MM};
+  y+=hauteur+7;
+  doc.text(aDistance?'Signature électronique à distance : la date et l’heure figurent sur la page de signature jointe.':'Fait à ______________________ , le ______________',marginX,y);y+=6;
+  doc.text('Signature de la caution',marginX,y);y+=2;
+  const signature={page,x:marginX*MM,y:(pageH-y-22)*MM,w:60*MM,h:22*MM};
+  if(avecPied)piedSavadurPDF(doc,9);
+  doc.casesCaution={mention,signature};
+  return doc;
+}
+async function envoyerCaution(t,bail){
+  const doc=genCautionPDF(bail,t,true);
+  return envoyerActe({tenant:t,type:'caution',reference:t.id,titre:'Acte de cautionnement — '+bail.gar_nom,
+    octets:doc.output('arraybuffer'),chemin:t.id+'/caution_a_signer_'+Date.now()+'.pdf',
+    signataires:[{role:'garant',nom:bail.gar_nom,email:bail.gar_email,mention:mentionCaution(bail),cases:doc.casesCaution}]});
+}
+
+// ── Bail a distance ──
+function bailSansSignatures(t){
+  return {...collectBailFormData(),a_distance:true,
+    paraphe_bailleur:null,paraphe_locataire:null,paraphe_garant:null,sig_bailleur:null,sig_locataire:null,sig_garant:null,
+    coloc_sigs:(t.colocataires||[]).map(c=>({nom:c.nom||'',paraphe:null,sig:null}))};
+}
+async function envoyerBailDistance(t){
+  const manquants=t.logement?logementDiagStatus(t.logement).filter(d=>d.missing||d.expired):[];
+  const contourne=S.modal.bail?._diagOverride&&(S.modal.bail?._diagOverrideReason||'').trim();
+  if(!findLogementFiche(t.logement)||(manquants.length>0&&!contourne))throw new Error('Fiche du logement ou diagnostics obligatoires incomplets.');
+  const bail=bailSansSignatures(t);
+  if(!bail.date_entree)throw new Error("Renseignez la date d'entrée.");
+  const signataires=signatairesDistance(t,'bail',(bail.bailleur_rep||bail.bailleur_nom).split(',')[0].trim(),bail.loc_nom||t.nom,bail.loc_email);
+  if(bail.gar_nom)signataires.push({role:'garant',nom:bail.gar_nom,email:bail.gar_email});
+  verifierSignataires(signataires);
+  if(bail.gar_nom){
+    const m=cautionManques(bail);
+    if(m.length)throw new Error("Pour l'acte de cautionnement, renseignez : "+m.join(', ')+'.');
+  }
+  if(!confirm('Envoyer le bail à signer à : '+signataires.map(s=>s.nom+' ('+s.email+')').join(', ')+(bail.gar_nom?"\n\nLe garant recevra aussi l'acte de cautionnement.":'')+' ?'))return null;
+  const doc=genBailPDF(bail,t);
+  const octets=await mergeBailWithDiagnostics(doc,bail,t);
+  // Memes emplacements que pour une signature sur place.
+  const autres=signataires.length-2;
+  signataires.forEach((s,i)=>{
+    const paraphe=i===0?{f:0,dx:20,y:12}:i===1?{f:1,dx:-76,y:12}:{f:(i-1)/(autres+1),dx:-28,y:34};
+    s.cases={paraphe:{...paraphe,w:56,h:20},signature:doc.casesSignatures[i]};
+  });
+  const resultats=await envoyerActe({tenant:t,type:'bail',reference:t.id,titre:'Bail — '+(t.logement||t.nom),
+    octets,chemin:t.id+'/bail_a_signer_'+Date.now()+'.pdf',signataires});
+  if(bail.gar_nom)resultats.push(...await envoyerCaution(t,bail));
+  // La fiche reprend la saisie ; bail_url ne sera renseigne qu'apres la derniere signature.
+  const maj={bail_data:bail,
+    email:bail.loc_email||t.email,telephone:bail.loc_tel||t.telephone,
+    loyer_ref:bail.loyer_ref||t.loyer_ref,charges:bail.charges||t.charges,
+    caution:bail.caution||t.caution,date_entree:bail.date_entree||t.date_entree,
+    garant_nom:bail.gar_nom||t.garant_nom,garant_lien:bail.gar_lien||t.garant_lien,garant_adr:bail.gar_adr||t.garant_adr};
+  const{error}=await sb.from('tenants').update(maj).eq('id',t.id);
+  if(error)alert('Mails envoyés, mais la fiche du locataire n\'a pas été mise à jour : '+error.message);
+  else Object.assign(t,maj);
+  return resultats;
+}
+
+// ── Etat des lieux a distance ──
+function casesColonnes(doc,pageSignature,nombre){
+  const largeur=595.28,hauteur=841.89,marge=42.5;
+  const col=(largeur-2*marge)/nombre;
+  return Array.from({length:nombre},(_,i)=>({
+    paraphe:{f:i/nombre,dx:marge-2*marge*i/nombre,y:12,w:Math.min(56,col-6),h:20},
+    signature:{page:pageSignature,x:marge+i*col,y:hauteur-(doc.positionSignatures+3)*MM-38,w:Math.min(110,col-10),h:38},
+  }));
+}
+async function envoyerEdlDistance(t){
+  const contourne=S.modal.edl?._assuranceOverride&&(S.modal.edl?._assuranceOverrideReason||'').trim();
+  if(!t.assurance_url&&!contourne)throw new Error('Assurance habitation non enregistrée pour ce locataire (ou motif de contournement manquant).');
+  if(edlEauFroideManquante(t))throw new Error("Relevé du compteur d'eau froide obligatoire.");
+  const radiateurs=edlRadiateursManquants();
+  if(radiateurs.length)throw new Error(messageRadiateurs(radiateurs));
+  const signataires=signatairesDistance(t,'edl','Antoine JOSSE',t.nom,document.getElementById('edl-mail-locataire')?.value.trim()||'');
+  verifierSignataires(signataires);
+  if(!confirm("Envoyer l'état des lieux à signer à : "+signataires.map(s=>s.nom+' ('+s.email+')').join(', ')+' ?'))return null;
+  const edl={...collectEdlFormData(),paraphe_bailleur:null,paraphe_locataire:null,sig_bailleur:null,sig_locataire:null,
+    coloc_sigs:(t.colocataires||[]).map(c=>({nom:c.nom||'',paraphe:null,sig:null}))};
+  const doc=genEdlPDF(edl,t,S.modal.edl.linkedEntree);
+  const pageSignature=doc.getNumberOfPages()-1;
+  const octets=await mergeEdlWithPhotos(doc,edl);
+  casesColonnes(doc,pageSignature,signataires.length).forEach((c,i)=>{signataires[i].cases=c;});
+  const rec={
+    id:edl.id,bien:findLogementFiche(t.logement)?.bien||t.logement||'',tenant_id:t.id,type:edl.type,linked_edl_id:edl.linked_edl_id,
+    date:edl.date||null,structure:edl.structure,compteurs:edl.compteurs,cles:edl.cles,data:edl.data,
+    observations:edl.observations,coloc_sigs:edl.coloc_sigs,pdf_url:null,
+  };
+  const{data:inserted,error}=await sb.from('logement_edl').insert(rec).select().single();
+  if(error)throw new Error('Enregistrement impossible : '+error.message);
+  let resultats;
+  try{
+    resultats=await envoyerActe({tenant:t,type:'edl',reference:edl.id,
+      titre:'État des lieux '+(edl.type==='sortie'?'de sortie':"d'entrée")+' — '+(t.logement||t.nom),
+      octets,chemin:'edl/'+edl.id+'/a_signer_'+Date.now()+'.pdf',signataires});
+  }catch(e){
+    // La ligne vient d'etre creee par cet envoi : on la retire pour pouvoir recommencer.
+    await sb.from('logement_edl').delete().eq('id',inserted.id);
+    throw e;
+  }
+  S.logementEdl.unshift(inserted);
+  try{await syncEdlWaterReleve(inserted,t);}catch(e){console.warn('Relevé EDL:',e);}
+  return resultats;
+}
+
+// ── Complement d'etat des lieux (constats et photos ajoutes) ──
+// Photo reduite avant d'entrer dans le PDF (les photos de telephone pesent plusieurs Mo).
+async function reduirePhoto(fichier){
+  const image=await createImageBitmap(fichier,{imageOrientation:'from-image'});
+  const e=Math.min(1,1400/Math.max(image.width,image.height));
+  const c=document.createElement('canvas');
+  c.width=Math.round(image.width*e);c.height=Math.round(image.height*e);
+  c.getContext('2d').drawImage(image,0,0,c.width,c.height);
+  return {data:c.toDataURL('image/jpeg',0.72),l:c.width,h:c.height};
+}
+function genComplementPDF(edlRef,t,saisie,noms){
+  const {jsPDF}=window.jspdf;
+  const doc=new jsPDF({unit:'mm',format:'a4'});
+  const pageW=210,pageH=297,marginX=15;
+  const avecPied=dubailFilter(t?.logement||'');
+  const marginBottom=avecPied?13+PIED_SAVADUR_HAUTEUR+4:24;
+  const sortie=edlRef.type==='sortie';
+  const dl=d=>d?new Date(d+'T12:00:00').toLocaleDateString('fr-FR'):'—';
+  let y=18;
+  const place=h=>{if(y+h>pageH-marginBottom){doc.addPage();y=18;}};
+  const para=(txt,taille)=>{
+    doc.setFontSize(taille||10);
+    doc.splitTextToSize(txt,pageW-2*marginX).forEach(l=>{place(5);doc.text(l,marginX,y);y+=5;});
+    y+=2;
+  };
+  doc.setFont('helvetica','bold');doc.setFontSize(14);
+  doc.text("COMPLÉMENT À L'ÉTAT DES LIEUX "+(sortie?'DE SORTIE':"D'ENTRÉE"),pageW/2,y,{align:'center'});y+=10;
+  doc.setFont('helvetica','normal');
+  para('Logement : '+(t.logement||'—'));
+  para('Bailleur : '+(avecPied?'J&A SAVADUR — ':'')+'Antoine JOSSE');
+  para('Locataire(s) : '+noms.join(', '));
+  para('Les parties complètent comme suit, à la date du '+dl(saisie.date)+", l'état des lieux "+(sortie?'de sortie':"d'entrée")+' établi le '+dl(edlRef.date)+'. Le présent complément en fait partie intégrante ; les autres constats restent inchangés.');
+  if(saisie.texte){doc.setFont('helvetica','bold');para('Constats');doc.setFont('helvetica','normal');para(saisie.texte);}
+  saisie.photos.forEach((p,i)=>{
+    const e=Math.min((pageW-2*marginX)/p.l,100/p.h);
+    const l=p.l*e,h=p.h*e;
+    const legende=doc.splitTextToSize('Photo '+(i+1)+(p.legende?' — '+p.legende:''),pageW-2*marginX);
+    place(h+legende.length*5+6);
+    doc.setFontSize(9);legende.forEach(x=>{doc.text(x,marginX,y);y+=5;});
+    doc.addImage(p.data,'JPEG',marginX,y,l,h);y+=h+6;
+  });
+  place(34);y+=4;
+  doc.setFontSize(9);
+  const libelles=['Signature du bailleur',...noms.map(n=>'Signature — '+n)];
+  const largeurCol=(pageW-2*marginX)/libelles.length;
+  libelles.forEach((x,i)=>doc.text(doc.splitTextToSize(x,largeurCol-4)[0],marginX+i*largeurCol,y));
+  doc.positionSignatures=y;
+  if(avecPied)piedSavadurPDF(doc,13);
+  return doc;
+}
+function saisieComplement(){
+  const m=S.modal;
+  document.querySelectorAll('[data-legende]').forEach(el=>{m.photos[Number(el.dataset.legende)].legende=el.value.trim();});
+  const edlRef=(S.logementEdl||[]).find(e=>e.id===document.getElementById('cpl-edl').value);
+  const saisie={date:document.getElementById('cpl-date').value,texte:document.getElementById('cpl-texte').value.trim(),photos:m.photos};
+  if(!edlRef)throw new Error("Choisissez l'état des lieux à compléter.");
+  if(!saisie.date)throw new Error('Renseignez la date.');
+  if(!saisie.texte&&!saisie.photos.length)throw new Error('Ajoutez au moins un constat ou une photo.');
+  const noms=[m.tenant.nom,...(m.tenant.colocataires||[]).map(c=>(c.nom||'').trim()).filter(Boolean)];
+  return {edlRef,saisie,noms};
+}
+async function envoyerComplement(){
+  const t=S.modal.tenant;
+  const{edlRef,saisie,noms}=saisieComplement();
+  const signataires=signatairesDistance(t,'cpl','Antoine JOSSE',t.nom,document.getElementById('cpl-mail-locataire')?.value.trim()||'')
+    .filter(s=>s.role!=='colocataire'||s.nom);
+  verifierSignataires(signataires);
+  if(!confirm('Envoyer le complément à signer à : '+signataires.map(s=>s.nom+' ('+s.email+')').join(', ')+' ?'))return null;
+  const doc=genComplementPDF(edlRef,t,saisie,noms);
+  casesColonnes(doc,doc.getNumberOfPages()-1,signataires.length).forEach((c,i)=>{signataires[i].cases=c;});
+  return envoyerActe({tenant:t,type:'complement',reference:edlRef.id,
+    titre:"Complément d'état des lieux du "+dateLabel(saisie.date)+' — '+(t.logement||t.nom),
+    octets:doc.output('arraybuffer'),chemin:'edl/'+edlRef.id+'/complement_'+Date.now()+'.pdf',signataires});
+}
+
+// ── Defauts signales par le locataire (photo et description obligatoires) ──
+const edlsEntree=t=>(S.logementEdl||[]).filter(e=>e.tenant_id===t.id&&e.type==='entree').sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+// La loi laisse dix jours au locataire pour demander a completer l'etat des lieux.
+function delaiConstats(dateEdl){
+  const aujourdhui=new Date().toLocaleDateString('sv');
+  const plus=(d,n)=>{const x=new Date(d+'T12:00:00');x.setDate(x.getDate()+n);return x.toLocaleDateString('sv');};
+  if(!dateEdl)return {limite:plus(aujourdhui,10),texte:'Date de l’état des lieux inconnue : choisissez la date limite.'};
+  const fin=plus(dateEdl,10);
+  if(fin<aujourdhui)return {limite:plus(aujourdhui,3),texte:'⚠ Le délai de 10 jours après l’état des lieux (jusqu’au '+dateLabel(fin)+') est passé. Vous pouvez quand même ouvrir l’envoi.'};
+  return {limite:fin,texte:'Délai légal : 10 jours après l’état des lieux.'};
+}
+function piecesConstats(t,edl){
+  const noms=(edl?.structure||findLogementFiche(t.logement)?.edl_structure||[]).map(r=>r.label);
+  return [...(noms.length?noms:['Entrée / Couloir','Séjour','Cuisine','Chambre','Salle de bain','WC']),'Autre'];
+}
+async function envoyerDemandeConstats(t){
+  const edl=edlsEntree(t).find(e=>e.id===document.getElementById('cst-edl').value);
+  const jusquau=document.getElementById('cst-limite').value;
+  const signataires=verifierSignataires([{role:'locataire',nom:t.nom||'',email:document.getElementById('cst-mail').value.trim()}]);
+  if(!jusquau||jusquau<new Date().toLocaleDateString('sv'))throw new Error('Choisissez une date limite à venir.');
+  if(!confirm('Envoyer à '+t.nom+' ('+signataires[0].email+') le lien pour signaler des défauts, jusqu’au '+dateLabel(jusquau)+' ?'))return null;
+  const r=await appelSignature({action:'creer',nature:'constats',tenant_id:t.id,reference_id:edl?.id||null,
+    edl_date:edl?.date||t.date_entree||null,jusquau,pieces:piecesConstats(t,edl),signataires,expediteur:expediteurSignature(t.logement)});
+  return r.resultats;
+}
+// Les polices du PDF ne connaissent ni les emojis ni les alphabets non latins.
+const textePDF=x=>String(x||'').replace(/\s+/g,' ').replace(/[^\x20-\x7e\u00a0-\u00ff\u2013\u2014\u2018\u2019\u201c\u201d\u2026\u20ac\u0152\u0153]/g,'');
+// Les defauts retenus deviennent un complement signe par le bailleur et le locataire.
+async function repondreConstats(t){
+  const s=S.modal.demande,items=s.constats?.items||[];
+  const decisions=items.map((x,i)=>{
+    const choix=document.querySelector('input[name="cst-d-'+i+'"]:checked')?.value;
+    const motif=document.getElementById('cst-motif-'+i).value.trim();
+    if(!choix)throw new Error('Retenez ou refusez chaque défaut (voir le n° '+(i+1)+').');
+    if(choix==='non'&&!motif)throw new Error('Indiquez le motif du refus (défaut n° '+(i+1)+').');
+    return {id:x.id,accepte:choix==='oui',motif};
+  });
+  const retenus=items.filter((x,i)=>decisions[i].accepte);
+  let resultats=[];
+  if(retenus.length){
+    const signataires=signatairesDistance(t,'cpl','Antoine JOSSE',t.nom,document.getElementById('cpl-mail-locataire')?.value.trim()||'')
+      .filter(x=>x.role!=='colocataire'||x.nom);
+    verifierSignataires(signataires);
+    if(!confirm(retenus.length+' défaut(s) retenu(s), '+(items.length-retenus.length)+' refusé(s).\n\nEnvoyer le complément à signer à : '+signataires.map(x=>x.nom+' ('+x.email+')').join(', ')+' ?'))return null;
+    const photos=[];
+    for(const x of retenus){
+      const r=await fetch(urlCoffre(x.chemin));
+      if(!r.ok)throw new Error('Une photo n’a pas pu être lue, réessayez.');
+      photos.push({...await reduirePhoto(await r.blob()),legende:textePDF(x.piece+' : '+x.description)});
+    }
+    const edl=(S.logementEdl||[]).find(e=>e.id===s.reference_id);
+    const noms=[t.nom,...(t.colocataires||[]).map(c=>(c.nom||'').trim()).filter(Boolean)];
+    const aujourdhui=new Date().toLocaleDateString('sv');
+    const doc=genComplementPDF(edl||{type:'entree',date:s.constats?.edl_date},t,
+      {date:aujourdhui,texte:'Défauts signalés par le locataire le '+dateLabel(s.depose_le)+' et retenus par le bailleur :',photos},noms);
+    casesColonnes(doc,doc.getNumberOfPages()-1,signataires.length).forEach((c,i)=>{signataires[i].cases=c;});
+    // La reference est la demande : un second essai remplace le premier envoi.
+    resultats=await envoyerActe({tenant:t,type:'complement',reference:s.id,
+      titre:"Complément d'état des lieux du "+dateLabel(aujourdhui)+' — '+(t.logement||t.nom),
+      octets:doc.output('arraybuffer'),chemin:'edl/'+(edl?.id||s.id)+'/complement_'+Date.now()+'.pdf',signataires});
+  }else if(!confirm('Refuser '+items.length+' défaut(s) et envoyer vos motifs à '+s.nom+' ?'))return null;
+  const r=await appelSignature({action:'repondre',id:s.id,decisions});
+  if(!retenus.length)resultats=[{nom:s.nom,envoye:r.copie,erreur:'mail de réponse'}];
+  return resultats;
+}
+// Produit les exemplaires manquants puis envoie les copies.
+async function terminerSignature(s){
+  for(let i=0;i<(s.documents||[]).length;i++)if(!s.exemplaires?.[i])await appelSignature({action:'produire',id:s.id,i});
+  const r=await appelSignature({action:'finaliser',id:s.id});
+  return r.copie===false?'Exemplaire signé rangé, mais un mail n’est pas parti : voyez votre boîte mail.':'✓ Exemplaire signé rangé et envoyé';
+}
+
 function lierSignatures(){
+  const revenir=async t=>{await Promise.all([chargerSignatures(),relireDocumentsLocataire(t)]);S.modal={type:'field-documents',tenant:t};render();};
+  const ouvrirDemande=(attribut,type)=>document.querySelectorAll('['+attribut+']').forEach(el=>el.onclick=()=>{
+    const demande=(S.signatures||[]).find(x=>x.id===el.getAttribute(attribut));
+    const t=demande&&S.tenants.find(x=>x.id===demande.tenant_id);
+    if(!t)return;
+    S.modal={type,tenant:t,demande};render();
+  });
+  ouvrirDemande('data-constats-examen','constats-examen');
+  ouvrirDemande('data-mention-relire','mention-relecture');
+  document.querySelectorAll('[data-constats-demande]').forEach(el=>el.onclick=()=>{
+    const t=S.tenants.find(x=>x.id===el.dataset.constatsDemande);
+    if(!t)return;
+    S.modal={type:'constats-demande',tenant:t};render();
+  });
+  const choixEdl=document.getElementById('cst-edl');
+  if(choixEdl){
+    const proposer=()=>{
+      const t=S.modal.tenant,edl=edlsEntree(t).find(e=>e.id===choixEdl.value);
+      const d=delaiConstats(edl?edl.date:t.date_entree);
+      document.getElementById('cst-limite').value=d.limite;
+      document.getElementById('cst-delai').textContent=d.texte;
+    };
+    choixEdl.onchange=proposer;proposer();
+  }
+  const valider=document.getElementById('mention-valider');
+  if(valider)valider.onclick=async()=>{
+    const s=S.modal.demande,t=S.modal.tenant;
+    if(!confirm('Valider la mention de '+s.nom+' ? L’acte signé sera produit et envoyé.'))return;
+    valider.disabled=true;valider.textContent='Préparation…';
+    try{
+      await appelSignature({action:'valider_mention',id:s.id});
+      const lot=(S.signatures||[]).filter(x=>x.lot===s.lot&&!x.annule_le);
+      alert(lot.every(x=>x.signe_le)?await terminerSignature(s):'✓ Mention validée. L’acte sera produit après les autres signatures.');
+    }catch(e){alert('Erreur : '+e.message);}
+    await revenir(t);
+  };
+  const aRefaire=document.getElementById('mention-refaire');
+  if(aRefaire)aRefaire.onclick=async()=>{
+    const s=S.modal.demande,t=S.modal.tenant,motif=document.getElementById('mention-motif').value.trim();
+    if(!motif){alert('Indiquez pourquoi la mention est à refaire.');return;}
+    if(!confirm('Annuler cette signature et renvoyer un lien à '+s.nom+' ?'))return;
+    aRefaire.disabled=true;
+    try{await appelSignature({action:'refaire',id:s.id,motif});alert('✓ Nouveau lien envoyé à '+s.nom);}
+    catch(e){alert('Erreur : '+e.message);}
+    await revenir(t);
+  };
   document.querySelectorAll('[data-signature-nouvelle]').forEach(el=>el.onclick=()=>{
     const t=S.tenants.find(x=>x.id===el.dataset.signatureNouvelle);
     if(!t)return;
     S.modal={type:'signature-form',tenant:t,docs:documentsASigner(t),gens:signatairesProposes(t)};render();
+  });
+  document.querySelectorAll('[data-complement-edl]').forEach(el=>el.onclick=()=>{
+    const t=S.tenants.find(x=>x.id===el.dataset.complementEdl);
+    if(!t)return;
+    S.modal={type:'edl-complement',tenant:t,photos:[]};render();
   });
   const agir=(attribut,action,question,fait)=>document.querySelectorAll('['+attribut+']').forEach(el=>el.onclick=async()=>{
     if(!confirm(question))return;
@@ -984,6 +1502,91 @@ function lierSignatures(){
   });
   agir('data-signature-relancer','relancer','Renvoyer le mail avec un nouveau lien ?','✓ Mail renvoyé');
   agir('data-signature-annuler','annuler','Annuler cette demande de signature ?');
+  document.querySelectorAll('[data-signature-terminer]').forEach(el=>el.onclick=async()=>{
+    const s=(S.signatures||[]).find(x=>x.id===el.dataset.signatureTerminer);
+    if(!s)return;
+    el.disabled=true;el.textContent='Préparation…';
+    try{alert(await terminerSignature(s));}
+    catch(e){alert('Erreur : '+e.message);}
+    const t=S.tenants.find(x=>x.id===s.tenant_id);
+    await Promise.all([chargerSignatures(),t&&relireDocumentsLocataire(t)]);render();
+  });
+  // Boutons d'envoi : le texte revient si l'envoi est abandonne ou echoue.
+  const envoi=(id,action)=>{
+    const bouton=document.getElementById(id);
+    if(!bouton)return;
+    bouton.onclick=async()=>{
+      const t=S.modal?.tenant;
+      if(!t){alert('Locataire introuvable');return;}
+      const texte=bouton.textContent;
+      bouton.disabled=true;bouton.textContent='⏳ Envoi…';
+      try{
+        const resultats=await action(t);
+        if(resultats){
+          alert(bilanEnvoi(resultats));
+          await chargerSignatures();
+          S.modal={type:'field-documents',tenant:t};render();
+          return;
+        }
+      }catch(e){alert('Erreur : '+e.message);}
+      bouton.disabled=false;bouton.textContent=texte;
+    };
+  };
+  envoi('btn-bail-distance',envoyerBailDistance);
+  envoi('btn-edl-distance',envoyerEdlDistance);
+  envoi('btn-complement-envoyer',envoyerComplement);
+  envoi('btn-constats-envoyer',envoyerDemandeConstats);
+  envoi('btn-constats-repondre',repondreConstats);
+  envoi('btn-caution-distance',async t=>{
+    const bail=collectBailFormData();
+    const m=cautionManques(bail);
+    if(m.length)throw new Error('Renseignez : '+m.join(', ')+'.');
+    verifierSignataires([{role:'garant',nom:bail.gar_nom,email:bail.gar_email}]);
+    if(!confirm("Envoyer l'acte de cautionnement à signer à "+bail.gar_nom+' ('+bail.gar_email+') ?'))return null;
+    return envoyerCaution(t,bail);
+  });
+  // Montant et fin proposes suivent le loyer et la date d'entree, sauf s'ils ont ete modifies.
+  const champ=id=>document.getElementById(id);
+  if(champ('bail-caution-montant')){
+    const lire=()=>cautionParDefaut({loyer_ref:champ('bail-loyer')?.value,charges:champ('bail-charges')?.value,date_entree:champ('bail-date-entree')?.value,duree:champ('bail-duree')?.value});
+    let avant=lire();
+    ['bail-loyer','bail-charges','bail-date-entree','bail-duree'].forEach(id=>champ(id)?.addEventListener('input',()=>{
+      const apres=lire(),montant=champ('bail-caution-montant'),fin=champ('bail-caution-fin');
+      if(!montant.value||Number(montant.value)===avant.montant)montant.value=apres.montant||'';
+      if(!fin.value||fin.value===avant.fin)fin.value=apres.fin;
+      avant=apres;
+    }));
+  }
+  const apercuCaution=document.getElementById('btn-caution-apercu');
+  if(apercuCaution)apercuCaution.onclick=()=>{
+    const bail=collectBailFormData();
+    const m=cautionManques(bail);
+    if(m.length){alert('Renseignez : '+m.join(', ')+'.');return;}
+    window.open(URL.createObjectURL(genCautionPDF(bail,S.modal.tenant||{}).output('blob')),'_blank');
+  };
+  const photos=document.getElementById('cpl-photos');
+  if(photos)photos.onchange=async()=>{
+    const liste=document.getElementById('cpl-vignettes');
+    for(const f of [...photos.files]){
+      try{
+        const p=await reduirePhoto(f);
+        const i=S.modal.photos.push({...p,legende:''})-1;
+        // Ajout direct dans la page : un nouveau rendu effacerait le texte deja saisi.
+        const ligne=document.createElement('div');
+        ligne.style.cssText='display:flex;gap:8px;align-items:center;margin-bottom:6px';
+        ligne.innerHTML=`<img src="${p.data}" style="width:48px;height:48px;object-fit:cover;border-radius:4px"><input data-legende="${i}" placeholder="Pièce et constat (ex. cuisine : plan de travail rayé)" style="flex:1">`;
+        liste.appendChild(ligne);
+      }catch(e){alert('Photo illisible : '+f.name);}
+    }
+    photos.value='';
+  };
+  const apercuCpl=document.getElementById('btn-complement-apercu');
+  if(apercuCpl)apercuCpl.onclick=()=>{
+    try{
+      const{edlRef,saisie,noms}=saisieComplement();
+      window.open(URL.createObjectURL(genComplementPDF(edlRef,S.modal.tenant,saisie,noms).output('blob')),'_blank');
+    }catch(e){alert(e.message);}
+  };
   const bouton=document.getElementById('signature-envoyer');
   if(bouton)bouton.onclick=async()=>{
     const m=S.modal;
@@ -994,19 +1597,18 @@ function lierSignatures(){
     });
     if(!documents.length){alert('Cochez au moins un document.');return;}
     if(!signataires.length){alert('Cochez au moins un signataire.');return;}
-    const incomplet=signataires.find(s=>!s.nom||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(s.email));
-    if(incomplet){alert('Renseignez le nom et une adresse mail correcte pour le '+incomplet.role+'.');return;}
+    try{verifierSignataires(signataires);}catch(e){alert(e.message);return;}
     if(!confirm('Envoyer '+documents.length+' document(s) à : '+signataires.map(s=>s.nom+' ('+s.email+')').join(', ')+' ?'))return;
     bouton.disabled=true;bouton.textContent='Envoi…';
     try{
-      const r=await appelSignature({action:'creer',tenant_id:m.tenant.id,documents,signataires,expediteur:expediteurSignature(m.tenant.logement)});
-      const rates=r.resultats.filter(x=>!x.envoye);
-      alert(rates.length?'Mail non parti pour : '+rates.map(x=>x.nom+' — '+x.erreur).join(' ; '):'✓ Mail envoyé à '+r.resultats.map(x=>x.nom).join(', '));
+      const r=await appelSignature({action:'creer',nature:'lecture',tenant_id:m.tenant.id,documents,signataires,expediteur:expediteurSignature(m.tenant.logement)});
+      alert(bilanEnvoi(r.resultats));
       await chargerSignatures();
       S.modal={type:'field-documents',tenant:m.tenant};render();
     }catch(e){alert('Erreur : '+e.message);bouton.disabled=false;bouton.textContent='Envoyer le mail';}
   };
 }
+
 // Valeur estimee d'un bien (table biens_valeurs, reservee a l'administrateur).
 function findBienValeur(bienStr){
   const norm=normBienSep(bienStr);
@@ -1057,7 +1659,7 @@ function dpeLigne(f){
 // - archivedAll : tout le reste (diagnostics remplaces, documents/bail/
 //   diagnostics des locataires precedents), trie par date decroissante.
 function getBienDocumentSections(bienStr){
-  if(!bienStr)return {currentDiagEntries:[],otherDocs:[],archivedAll:[],activeBailDoc:null,activeTenant:null,matchingTenants:[],archivedTotal:0};
+  if(!bienStr)return {currentDiagEntries:[],otherDocs:[],archivedAll:[],activeBailDoc:null,activeEdlDocs:[],activeTenant:null,matchingTenants:[],archivedTotal:0};
   const norm=normBienSep(bienStr);
   const docs=(S.bienDocuments||[]).filter(d=>normBienSep(d.bien)===norm);
   const matchingTenants=(S.tenants||[]).filter(t=>{
@@ -1068,6 +1670,10 @@ function getBienDocumentSections(bienStr){
   matchingTenants.forEach(t=>{
     const actifTenant=t.actif!==false;
     if(t.bail_url)tenantDocs.push({type:'Bail — '+t.nom,date:t.date_entree,document_url:t.bail_url,fromTenant:true,tenantId:t.id,actifTenant});
+    const edls=(S.logementEdl||[]).filter(e=>e.tenant_id===t.id&&e.pdf_url);
+    edls.forEach(e=>tenantDocs.push({type:'État des lieux '+(e.type==='sortie'?'de sortie':"d'entrée")+' — '+t.nom,date:e.date,document_url:e.pdf_url,fromTenant:true,tenantId:t.id,actifTenant,edl:true}));
+    // Etat des lieux ajoute a la main sur la fiche (lien sans formulaire).
+    if(t.edl_url&&!edls.some(e=>e.pdf_url.split('?')[0]===t.edl_url.split('?')[0]))tenantDocs.push({type:'État des lieux — '+t.nom,document_url:t.edl_url,fromTenant:true,tenantId:t.id,actifTenant,edl:true});
     Object.entries(DIAG_LABELS).forEach(([k,label])=>{
       const dd=t.bail_data?.['diag_'+k];
       if(dd?.url)tenantDocs.push({type:label+' — '+t.nom,date:dd.date,document_url:dd.url,fromTenant:true,expired:diagIsExpired(dd.date,k),tenantId:t.id,diagKey:k,actifTenant});
@@ -1088,9 +1694,10 @@ function getBienDocumentSections(bienStr){
     :(!otherDocsCutoff||!d.date||d.date>=otherDocsCutoff));
   const archivedOtherDocs=otherDocsAll.filter(d=>!otherDocs.includes(d));
   const activeBailDoc=tenantDocs.find(td=>td.actifTenant&&td.type.startsWith('Bail — '));
-  const archivedTenantDocs=tenantDocs.filter(td=>td!==activeBailDoc);
+  const activeEdlDocs=tenantDocs.filter(td=>td.edl&&td.actifTenant);
+  const archivedTenantDocs=tenantDocs.filter(td=>td!==activeBailDoc&&!activeEdlDocs.includes(td));
   const archivedAll=[...archivedDiagDocs,...archivedOtherDocs,...archivedTenantDocs].sort((a,b)=>new Date(b.date||0)-new Date(a.date||0));
-  return {currentDiagEntries,otherDocs,archivedAll,activeBailDoc,activeTenant,matchingTenants,archivedTotal:archivedAll.length};
+  return {currentDiagEntries,otherDocs,archivedAll,activeBailDoc,activeEdlDocs,activeTenant,matchingTenants,archivedTotal:archivedAll.length};
 }
 // Rendu (HTML) d'une ligne de document generique - partage entre la
 // Topologie et le mode terrain pour un rendu identique partout.
@@ -1115,12 +1722,13 @@ function bienDiagEntryRowHtml(d){
 // entre la Topologie (avec bouton "+ Document") et le mode terrain (sans,
 // deja present ailleurs dans ce modal-la).
 function bienDocumentSectionsHtml(bienStr,showAddButton){
-  const {currentDiagEntries,otherDocs,archivedAll,activeBailDoc,archivedTotal}=getBienDocumentSections(bienStr);
+  const {currentDiagEntries,otherDocs,archivedAll,activeBailDoc,activeEdlDocs,archivedTotal}=getBienDocumentSections(bienStr);
   return `<div class="card" style="padding:12px;margin-top:10px;border:1.5px solid var(--green)">
     <div class="sec" style="margin:0 0 8px">📋 Documents du bail en cours</div>
     ${activeBailDoc?bienDocRowHtml(activeBailDoc):''}
+    ${activeEdlDocs.map(bienDocRowHtml).join('')}
     ${currentDiagEntries.map(bienDiagEntryRowHtml).join('')}
-    ${!activeBailDoc&&currentDiagEntries.length===0?'<div style="font-size:11px;color:var(--text2)">Aucun document actuel (bail, DPE, diagnostic amiante/plomb...).</div>':''}
+    ${!activeBailDoc&&!activeEdlDocs.length&&currentDiagEntries.length===0?'<div style="font-size:11px;color:var(--text2)">Aucun document actuel (bail, DPE, diagnostic amiante/plomb...).</div>':''}
   </div>
   <div class="card" style="padding:12px;margin-top:10px">
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
@@ -1199,9 +1807,52 @@ function dernierReleveEauLogement(logement){
   const ten=c.tenant_id?(S.tenants||[]).find(x=>x.id===c.tenant_id):null;
   return{idx:rel.nouvel_index,date:rel.date,nom:ten?.nom||''};
 }
+// « Passer outre » (assurance de l'etat des lieux, diagnostics du bail) : le formulaire
+// n'est pas redessine, pour ne rien effacer de la saisie ni des signatures.
+function passerOutre(type){
+  const bail=type==='bail';
+  const coche=document.getElementById(bail?'bail-diag-override':'edl-assurance-override').checked;
+  const champ=document.getElementById(bail?'bail-diag-override-reason':'edl-assurance-override-reason');
+  if(bail)S.modal.bail={...S.modal.bail,_diagOverride:coche,_diagOverrideReason:champ.value};
+  else S.modal.edl={...S.modal.edl,_assuranceOverride:coche,_assuranceOverrideReason:champ.value};
+  champ.closest('.form-group').style.display=coche?'':'none';
+  const possible=bail?!!findLogementFiche(S.modal.tenant?.logement):!(S.modal.edlType==='sortie'&&!S.modal.edl?.linkedEntree);
+  const ok=possible&&coche&&!!champ.value.trim();
+  (bail?['btn-preview-bail','btn-save-bail','btn-bail-distance']:['btn-preview-edl','btn-save-edl','btn-edl-distance']).forEach(id=>{
+    const bouton=document.getElementById(id);
+    if(bouton)bouton.disabled=!ok;
+  });
+  const message=document.getElementById('bail-incomplet');
+  if(message)message.style.display=ok?'none':'';
+}
 function edlEauFroideManquante(t){
   return isNaN(parseFloat(document.getElementById('edl-eau-froide')?.value));
 }
+// Essai des radiateurs, piece par piece, a l'etat des lieux d'entree.
+// Enregistre dans data._radiateurs : {cle de piece : {etat, obs}}.
+const EDL_RADIATEUR={chauffe:'Chauffe',froid:'Ne chauffe pas',aucun:'Pas de radiateur',non_essaye:'Non essayé'};
+const radiateurACommenter=etat=>etat==='froid'||etat==='non_essaye';
+function radiateursHtml(edl){
+  const champ='padding:4px 6px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:11px';
+  return `<div class="sec" style="margin:12px 0 4px">🔥 Essai des radiateurs</div>
+    <div style="font-size:11px;color:var(--text2);margin-bottom:6px">Obligatoire pour chaque pièce. Une observation est demandée si le radiateur ne chauffe pas ou n'a pas été essayé.</div>
+    ${(edl.structure||[]).map(room=>{
+      const v=(edl._radiateurs||{})[room.key]||{};
+      return `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:6px">
+        <div style="font-size:12px;min-width:120px;flex:1">${room.label}</div>
+        <select id="edl-rad-${room.key}" data-radiateur="${room.key}" aria-label="Radiateur ${escSig(room.label)}" style="${champ}"><option value="">—</option>${Object.entries(EDL_RADIATEUR).map(([k,l])=>`<option value="${k}" ${v.etat===k?'selected':''}>${l}</option>`).join('')}</select>
+        <input id="edl-radobs-${room.key}" data-radiateur="${room.key}" value="${escSig(v.obs||'')}" placeholder="Observation" style="${champ};flex:2;min-width:150px">
+      </div>`;
+    }).join('')}`;
+}
+function edlRadiateursManquants(){
+  if(S.modal?.edlType==='sortie')return [];
+  return (S.modal?.edl?.structure||[]).filter(room=>{
+    const etat=document.getElementById('edl-rad-'+room.key)?.value||'';
+    return !etat||(radiateurACommenter(etat)&&!document.getElementById('edl-radobs-'+room.key)?.value.trim());
+  }).map(room=>room.label);
+}
+const messageRadiateurs=pieces=>'Essai des radiateurs à renseigner : '+pieces.join(', ')+'.\n\n(Une observation est demandée si le radiateur ne chauffe pas ou n’a pas été essayé.)';
 async function syncEdlWaterReleve(edl,t){
   const idx=parseFloat(edl?.compteurs?.eau_froide);
   if(isNaN(idx)||!edl?.date||!t)return null;
@@ -8895,13 +9546,13 @@ function renderModal(){
       </div>
       <div style="margin-top:10px;padding-top:10px;border-top:0.5px solid #F7C1C1">
         <label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;font-weight:500">
-          <input type="checkbox" id="edl-assurance-override" ${assuranceOverrideChecked?'checked':''} onchange="S.modal.edl={...S.modal.edl,_assuranceOverride:this.checked};render()">
+          <input type="checkbox" id="edl-assurance-override" ${assuranceOverrideChecked?'checked':''} onchange="passerOutre('edl')">
           Passer outre volontairement (cas de force majeure)
         </label>
-        ${assuranceOverrideChecked?`<div class="form-group" style="margin-top:6px">
+        <div class="form-group" style="margin-top:6px${assuranceOverrideChecked?'':';display:none'}">
           <label style="font-size:11px">Motif (obligatoire — sera indiqué dans les observations)</label>
-          <input id="edl-assurance-override-reason" value="${assuranceOverrideReason}" oninput="S.modal.edl={...S.modal.edl,_assuranceOverride:true,_assuranceOverrideReason:this.value};var ok=${(!isSortie||!!entreeRef)?'true':'false'}&&this.value.trim().length>0;var pb=document.getElementById('btn-preview-edl'),sb2=document.getElementById('btn-save-edl');if(pb)pb.disabled=!ok;if(sb2)sb2.disabled=!ok;">
-        </div>`:''}
+          <input id="edl-assurance-override-reason" value="${escSig(assuranceOverrideReason)}" oninput="passerOutre('edl')">
+        </div>
       </div>
     </div>`:''}
     <div class="g2c">
@@ -8954,6 +9605,8 @@ function renderModal(){
       ${room.items.map(itemKey=>itemRow(room,itemKey)).join('')}
     </div>`).join('')}
 
+    ${!isSortie?radiateursHtml(edl):''}
+
     <div class="form-group"><label>📝 Observations ou réserves</label>
       <textarea id="edl-observations" rows="3" placeholder="Remarques générales, réserves..." style="width:100%;padding:8px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px;resize:vertical">${edl.observations||''}</textarea>
     </div>
@@ -8977,6 +9630,7 @@ function renderModal(){
       <button type="button" class="btn btn-sm" id="btn-preview-edl" style="flex:1" ${!canSaveEdl?'disabled':''}>👁 Prévisualiser</button>
       <button type="button" class="btn btn-sm btn-p" id="btn-save-edl" style="flex:1" ${!canSaveEdl?'disabled':''}>✓ Enregistrer l'état des lieux signé</button>
     </div>
+    ${isAdmin()?blocDistanceHtml(t,'edl','btn-edl-distance',!canSaveEdl):''}
     ${mf}`;
   }
 
@@ -8992,8 +9646,74 @@ function renderModal(){
       <div class="g2c"><div class="form-group"><label>Nom</label><input id="sig-nom-${i}" value="${escSig(g.nom)}"></div>
       <div class="form-group"><label>Adresse mail</label><input id="sig-mail-${i}" type="email" value="${escSig(g.email)}"></div></div>
     </div>`).join('')}
-    <div style="font-size:11px;color:var(--text2);margin-bottom:10px">Le mail part de la part de ${expediteurSignature(t.logement).name}. Chaque personne reçoit son propre lien, valable 30 jours. La signature atteste la lecture : elle ne remplace pas la signature d'un bail ni un acte de caution.</div>
+    <div style="font-size:11px;color:var(--text2);margin-bottom:10px">Le mail part de la part de ${expediteurSignature(t.logement).name}. Chaque personne reçoit son propre lien, valable 30 jours. Chaque page est paraphée, puis le signataire écrit « Lu et approuvé » et signe. Cela atteste la lecture : pour un bail, un état des lieux ou une caution, utilisez l'envoi à signer depuis leur formulaire.</div>
     <div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn" id="mc2">Annuler</button><button type="button" class="btn btn-p" id="signature-envoyer" ${!m.docs.length?'disabled':''}>Envoyer le mail</button></div>`;
+  }
+
+  if(m.type==='edl-complement'){
+    const t=m.tenant;
+    const edls=(S.logementEdl||[]).filter(e=>e.tenant_id===t.id).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+    html=`${mhd("➕ Complément d'état des lieux — "+escSig(t.nom))}
+    <div class="g2c">
+      <div class="form-group"><label>État des lieux complété</label><select id="cpl-edl">${edls.map(e=>`<option value="${e.id}">${e.type==='sortie'?'Sortie':'Entrée'} du ${dateLabel(e.date)}</option>`).join('')}</select></div>
+      <div class="form-group"><label>Date des constats</label><input id="cpl-date" type="date" value="${new Date().toLocaleDateString('sv')}"></div>
+    </div>
+    <div class="form-group"><label>Constats à ajouter</label><textarea id="cpl-texte" rows="5" placeholder="Ex. chambre 2 : volet roulant bloqué à mi-hauteur" style="width:100%;padding:8px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px;resize:vertical"></textarea></div>
+    <div class="form-group"><label>Photos</label><input id="cpl-photos" type="file" accept="image/*" multiple></div>
+    <div id="cpl-vignettes"></div>
+    ${blocDistanceHtml(t,'cpl','btn-complement-envoyer',false)}
+    <div style="font-size:11px;color:var(--text2);margin-top:8px">Pour des défauts signalés par le locataire, utilisez « 📷 Demander les défauts au locataire » : il envoie lui-même ses photos.</div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px"><button type="button" class="btn" id="mc2">Fermer</button><button type="button" class="btn" id="btn-complement-apercu">👁 Prévisualiser</button></div>`;
+  }
+
+  if(m.type==='constats-demande'){
+    const t=m.tenant;
+    html=`${mhd('📷 Défauts à signaler — '+escSig(t.nom))}
+    <div class="form-group"><label>État des lieux d'entrée à compléter</label><select id="cst-edl">${edlsEntree(t).map(e=>`<option value="${e.id}">Entrée du ${dateLabel(e.date)}</option>`).join('')}<option value="">Établi sur papier${t.date_entree?' (entrée le '+dateLabel(t.date_entree)+')':''}</option></select></div>
+    <div class="g2c">
+      <div class="form-group"><label>Mail du locataire</label><input id="cst-mail" type="email" value="${escSig(t.email||'')}"></div>
+      <div class="form-group"><label>À envoyer au plus tard le</label><input id="cst-limite" type="date" min="${new Date().toLocaleDateString('sv')}"></div>
+    </div>
+    <div id="cst-delai" style="font-size:11px;color:var(--text2);margin-bottom:8px"></div>
+    <div style="font-size:11px;color:var(--text2);margin-bottom:10px">Le locataire reçoit un lien par mail. Pour chaque défaut : la pièce, une photo et une description obligatoire. Vous retenez ou refusez chacun ; les défauts retenus forment un complément signé par vous deux.</div>
+    <div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn" id="mc2">Fermer</button><button type="button" class="btn btn-p" id="btn-constats-envoyer">✉️ Envoyer le lien</button></div>`;
+  }
+
+  if(m.type==='constats-examen'){
+    const t=m.tenant,s=m.demande,items=s.constats?.items||[],repondu=!!s.traite_le;
+    html=`${mhd('📷 Défauts signalés — '+escSig(s.nom))}
+    <div style="font-size:11px;color:var(--text2);margin-bottom:10px">Envoyés le ${dateLabel(s.depose_le)}${s.constats?.edl_date?' · état des lieux du '+dateLabel(s.constats.edl_date):''}</div>
+    ${items.map((x,i)=>`<div style="border:0.5px solid var(--border2);border-radius:var(--radius);padding:10px;margin-bottom:8px">
+      <div style="display:flex;gap:10px;align-items:flex-start">
+        <a href="${urlCoffre(x.chemin)}" target="_blank" title="Agrandir"><img src="${urlCoffre(x.chemin)}" alt="Photo ${i+1}" style="width:96px;height:96px;object-fit:cover;border-radius:6px"></a>
+        <div style="font-size:12px;min-width:0;overflow-wrap:anywhere"><strong>${i+1}. ${escSig(x.piece)}</strong><br>${escSig(x.description)}</div>
+      </div>
+      ${repondu?`<div style="font-size:12px;margin-top:6px;color:${x.accepte?'var(--green-text)':'var(--red)'}">${x.accepte?'✓ Retenu':'✕ Refusé — '+escSig(x.motif)}</div>`
+        :`<div style="display:flex;gap:18px;margin-top:8px;font-size:13px">
+          <label style="display:flex;gap:6px;align-items:center;text-transform:none;margin:0"><input type="radio" name="cst-d-${i}" value="oui" style="width:auto">Retenir</label>
+          <label style="display:flex;gap:6px;align-items:center;text-transform:none;margin:0"><input type="radio" name="cst-d-${i}" value="non" style="width:auto">Refuser</label>
+        </div>
+        <input id="cst-motif-${i}" placeholder="Motif du refus (obligatoire si refus)" style="width:100%;margin-top:6px;padding:7px 9px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px">`}
+    </div>`).join('')}
+    ${repondu?'<div style="display:flex;justify-content:flex-end"><button type="button" class="btn" id="mc2">Fermer</button></div>'
+      :`<div style="font-size:11px;color:var(--text2);margin:10px 0 6px">Signature du complément (si au moins un défaut est retenu) :</div>
+      ${champsMails([{id:'cpl-mail-bailleur',label:'bailleur (vous)',valeur:expediteurSignature(t.logement).email},
+        {id:'cpl-mail-locataire',label:'locataire',valeur:s.email||t.email||''},
+        ...(t.colocataires||[]).map((c,i)=>({id:'cpl-mail-coloc-'+i,label:c.nom||'co-preneur',valeur:t.bail_data?.coloc_emails?.[i]||dernierMail(t,'colocataire',c.nom)}))])}
+      <div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn" id="mc2">Fermer</button><button type="button" class="btn btn-p" id="btn-constats-repondre">Envoyer ma réponse</button></div>`}`;
+  }
+
+  if(m.type==='mention-relecture'){
+    const s=m.demande;
+    html=`${mhd('✍️ Mention manuscrite — '+escSig(s.nom))}
+    <div style="font-size:11px;color:var(--text2);margin-bottom:4px">Texte attendu :</div>
+    <div style="background:var(--bg2);border-radius:var(--radius);padding:8px 10px;font-size:12px">${escSig(s.mention_attendue)}</div>
+    <div style="font-size:11px;color:var(--text2);margin:10px 0 4px">Texte écrit par la caution :</div>
+    <img src="${urlCoffre(s.mention_chemin)}" alt="Mention manuscrite" style="width:100%;background:#fff;border:0.5px solid var(--border2);border-radius:var(--radius)">
+    <div style="font-size:11px;color:var(--text2);margin:8px 0">Vérifiez que tout le texte est là et lisible, en particulier le montant en lettres et en chiffres : une mention incomplète peut faire annuler la caution.</div>
+    <button type="button" class="btn btn-p" id="mention-valider" style="width:100%">✓ Complète et lisible : valider</button>
+    <div class="form-group" style="margin-top:12px"><label>Ou la faire recommencer — motif envoyé à la caution</label><input id="mention-motif" placeholder="Ex. : le montant en lettres manque"></div>
+    <div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn" id="mc2">Fermer</button><button type="button" class="btn" id="mention-refaire">↩ Faire recommencer</button></div>`;
   }
 
   if(m.type==='field-documents'){
@@ -9054,14 +9774,14 @@ function renderModal(){
     // passe, donc rouvrir ce formulaire ne fait jamais ressaisir ce qui a
     // deja ete prepare. Seuls les paraphes/signatures ne sont jamais
     // repris (on veut toujours un nouveau tracé physique).
-    const bail=m.bail||t.bail_data||{
+    const bail={...(t.bail_data||{
       type_bail:t.type_bail||'habitation',
       loyer_ref:t.loyer_ref||0,
       charges:t.charges||0,
       caution:t.caution||0,
       date_entree:t.date_entree||'',
       duree:t.type_bail==='commercial'?'9 ans':'3 ans',
-    };
+    }),...(m.bail||{})};
     const isDraftPending=!!t.bail_data&&!t.bail_url;
     html=`${mhd('📝 Générer le bail'+(t.nom?' — '+t.nom:''))}
     ${isDraftPending?`<div style="font-size:12px;background:var(--bg2);color:var(--text2);padding:8px 10px;border-radius:var(--radius);margin-bottom:10px">📝 Brouillon enregistré — prêt à être signé.</div>`:''}
@@ -9097,13 +9817,13 @@ function renderModal(){
       <button type="button" class="btn btn-sm" style="margin-top:6px" data-add-bien-doc="${(t.logement||'').replace(/"/g,'&quot;')}">+ Ajouter un document</button>
       <div style="margin-top:10px;padding-top:10px;border-top:0.5px solid #F7C1C1">
         <label style="display:flex;align-items:center;gap:8px;font-size:12px;cursor:pointer;font-weight:500">
-          <input type="checkbox" id="bail-diag-override" ${overrideChecked?'checked':''} onchange="S.modal.bail={...S.modal.bail,_diagOverride:this.checked};render()">
+          <input type="checkbox" id="bail-diag-override" ${overrideChecked?'checked':''} onchange="passerOutre('bail')">
           Passer outre volontairement (non applicable au logement, ou cas de force majeure)
         </label>
-        ${overrideChecked?`<div class="form-group" style="margin-top:6px">
+        <div class="form-group" style="margin-top:6px${overrideChecked?'':';display:none'}">
           <label style="font-size:11px">Motif (obligatoire — sera indiqué dans le bail)</label>
-          <input id="bail-diag-override-reason" value="${overrideReason}" placeholder="Ex: pas d'installation gaz dans ce logement" oninput="S.modal.bail={...S.modal.bail,_diagOverride:true,_diagOverrideReason:this.value};var ok=${logFicheB?'true':'false'}&&this.value.trim().length>0;var pb=document.getElementById('btn-preview-bail'),sb2=document.getElementById('btn-save-bail');if(pb)pb.disabled=!ok;if(sb2)sb2.disabled=!ok;">
-        </div>`:''}
+          <input id="bail-diag-override-reason" value="${escSig(overrideReason)}" placeholder="Ex: pas d'installation gaz dans ce logement" oninput="passerOutre('bail')">
+        </div>
       </div>
     </div>`:''}
 
@@ -9139,6 +9859,22 @@ function renderModal(){
       <div class="form-group"><label>Lien avec le locataire</label><input id="bail-gar-lien" value="${bail.gar_lien||t.garant_lien||''}" placeholder="Parent, conjoint..."></div>
     </div>
     <div class="form-group"><label>Adresse du garant</label><input id="bail-gar-adr" value="${bail.gar_adr||t.garant_adr||''}" placeholder="Adresse complète"></div>
+    <div class="g2c">
+      <div class="form-group"><label>Date de naissance du garant</label><input id="bail-gar-nais" type="date" value="${bail.gar_nais||''}"></div>
+      <div class="form-group"><label>Lieu de naissance du garant</label><input id="bail-gar-lieu-nais" value="${escSig(bail.gar_lieu_nais||'')}"></div>
+    </div>
+    <div class="form-group"><label>Mail du garant</label><input id="bail-gar-email" type="email" value="${escSig(bail.gar_email||dernierMail(t,'garant'))}"></div>
+    <div class="g2c">
+      <div class="form-group"><label>Montant maximal garanti (€)</label><input id="bail-caution-montant" type="number" value="${bail.caution_montant||cautionParDefaut({loyer_ref:bail.loyer_ref||t.loyer_ref,charges:bail.charges||t.charges}).montant||''}"></div>
+      <div class="form-group"><label>Engagement jusqu'au</label><input id="bail-caution-fin" type="date" value="${bail.caution_fin||cautionParDefaut({date_entree:bail.date_entree||t.date_entree,duree:bail.duree||'3 ans'}).fin}"></div>
+    </div>
+    <div style="font-size:11px;color:var(--text2);background:var(--bg2);padding:8px 10px;border-radius:var(--radius);margin-bottom:8px">
+      ⚠ Acte de cautionnement : par défaut 36 mois de loyer et charges, jusqu'au terme du bail et de deux reconductions (à ajuster). Pour un logement, une caution ne peut pas être demandée en plus d'une assurance loyers impayés (sauf étudiant ou apprenti), et une SCI ne peut en demander une que si elle est familiale (sauf étudiant non boursier ou organisme habilité).
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" class="btn btn-sm" id="btn-caution-apercu" style="flex:1">👁 Acte de caution à imprimer</button>
+      ${isAdmin()?`<button type="button" class="btn btn-sm" id="btn-caution-distance" style="flex:1">✉️ Envoyer l'acte au garant</button>`:''}
+    </div>
 
     <div class="sec" style="margin-top:12px;margin-bottom:8px">💰 Conditions financières</div>
     <div class="g2c">
@@ -9196,7 +9932,7 @@ function renderModal(){
     <div style="font-size:11px;color:var(--text2);background:var(--bg2);padding:8px 10px;border-radius:var(--radius);margin-top:10px">
       ⚠ Signature électronique simple (paraphe/signature dessinés) — usage courant pour un bail entre particuliers, mais ne constitue pas une signature électronique qualifiée au sens juridique strict.
     </div>
-    ${!canGenerate?`<div style="font-size:11px;color:var(--red);margin-top:8px">La fiche du logement et tous les diagnostics obligatoires doivent être complets et à jour avant de pouvoir générer ce bail.</div>`:''}
+    ${!canGenerate?`<div id="bail-incomplet" style="font-size:11px;color:var(--red);margin-top:8px">La fiche du logement et tous les diagnostics obligatoires doivent être complets et à jour avant de pouvoir générer ce bail.</div>`:''}
     <div style="font-size:11px;color:var(--text2);margin-top:10px">Pas besoin d'attendre la signature pour tout préparer : le brouillon se garde et se retrouve automatiquement à la prochaine ouverture de ce bail.</div>
     <div style="display:flex;gap:8px;margin-top:6px">
       <button type="button" class="btn btn-sm" id="btn-draft-bail" style="flex:1">💾 Enregistrer comme brouillon</button>
@@ -9205,6 +9941,8 @@ function renderModal(){
       <button type="button" class="btn btn-sm" id="btn-preview-bail" style="flex:1" ${!canGenerate?'disabled':''}>👁 Prévisualiser</button>
       <button type="button" class="btn btn-sm btn-p" id="btn-save-bail" style="flex:1" ${!canGenerate?'disabled':''}>✓ Enregistrer le bail signé</button>
     </div>
+    <div style="font-size:11px;color:var(--text2);margin-top:6px">À l'enregistrement, la copie du bail signé part automatiquement par mail au locataire, aux co-preneurs et au garant dont l'adresse est renseignée.</div>
+    ${isAdmin()?blocDistanceHtml(t,'bail','btn-bail-distance',!canGenerate):''}
     ${mf}`;
   }
 
@@ -11563,6 +12301,8 @@ function collectBailFormData(){
     loc_nom:q('bail-loc-nom'),loc_nais:q('bail-loc-nais'),loc_lieu_nais:q('bail-loc-lieu-nais'),loc_natio:q('bail-loc-natio'),
     loc_email:q('bail-loc-email'),loc_tel:q('bail-loc-tel'),loc_adr:q('bail-loc-adr'),
     gar_nom:q('bail-gar-nom'),gar_lien:q('bail-gar-lien'),gar_adr:q('bail-gar-adr'),
+    gar_nais:q('bail-gar-nais'),gar_lieu_nais:q('bail-gar-lieu-nais'),gar_email:q('bail-gar-email').trim(),
+    caution_montant:parseFloat(q('bail-caution-montant'))||0,caution_fin:q('bail-caution-fin'),
     loyer_ref:parseFloat(q('bail-loyer'))||0,charges:parseFloat(q('bail-charges'))||0,
     caution:parseFloat(q('bail-caution'))||0,
     jour_paiement:q('bail-jour-paiement'),lieu_paiement:q('bail-lieu-paiement'),
@@ -11601,6 +12341,7 @@ function collectBailFormData(){
   // etre vide/change en cours de saisie) et rattachee au nom au moment de la
   // signature, pour rester correcte meme si la liste est modifiee ensuite.
   out.coloc_sigs=(t.colocataires||[]).map((c,i)=>({nom:c.nom||'',paraphe:sigDataUrl('bail-paraphe-coloc-'+i),sig:sigDataUrl('bail-sig-coloc-'+i)}));
+  out.coloc_emails=(t.colocataires||[]).map((c,i)=>(document.getElementById('bail-mail-coloc-'+i)?.value??t.bail_data?.coloc_emails?.[i]??'').trim());
   return out;
 }
 
@@ -11745,6 +12486,7 @@ function genBailPDF(bail,tenant){
   para('- Un état des lieux d\'entrée, établi lors de la remise des clés.');
   if(bail.gar_nom)para('- Un acte de cautionnement solidaire signé par le garant.');
 
+  ensureSpace(82); // garde la date, la formule et les signatures sur la meme page
   title('Fait à '+(bail.lieu_sig||'—')+', le '+new Date().toLocaleDateString('fr-FR'));
   para("Chaque partie reconnaît avoir lu et accepté les termes du présent contrat et de ses annexes, en foi de quoi elle appose son paraphe sur chaque page et sa signature ci-dessous.");
   // Grille generique a N signataires (bailleur + locataire principal + un
@@ -11755,7 +12497,7 @@ function genBailPDF(bail,tenant){
   const signers=[
     {label:'Le bailleur',img:bail.sig_bailleur},
     {label:'Le locataire',img:bail.sig_locataire},
-    ...(bail.coloc_sigs||[]).filter(c=>c.sig).map(c=>({label:c.nom||'Co-preneur',img:c.sig})),
+    ...(bail.coloc_sigs||[]).filter(c=>c.sig||bail.a_distance).map(c=>({label:c.nom||'Co-preneur',img:c.sig})),
     ...(hasGarantSig?[{label:'Le garant',img:bail.sig_garant}]:[]),
   ];
   const perRow=Math.max(1,Math.min(signers.length,4));
@@ -11763,9 +12505,11 @@ function genBailPDF(bail,tenant){
   ensureSpace(20+rows*38);
   const sigY0=y+8,colW=(pageW-2*marginX)/perRow,sigW=Math.min(50,colW-10);
   doc.setFontSize(9);
+  doc.casesSignatures=[]; // en points PDF, repris pour la signature a distance
   signers.forEach((s,i)=>{
     const row=Math.floor(i/perRow),col=i%perRow;
     const x=marginX+col*colW+(colW-sigW)/2,yy=sigY0+row*38;
+    doc.casesSignatures.push({page:doc.getNumberOfPages()-1,x:x*MM,y:(pageH-yy-25)*MM,w:sigW*MM,h:25*MM});
     if(s.img)doc.addImage(s.img,'PNG',x,yy,sigW,25);
     doc.text(s.label,x,yy+30,{maxWidth:colW-4});
   });
@@ -11863,8 +12607,17 @@ function dataUrlToUint8(dataUrl){
 // Envoie par email au locataire son bail deja genere/enregistre, en piece
 // jointe PDF (jamais en lien - un lien ne s'imprime pas correctement depuis
 // un telephone, retour direct des locataires).
-async function sendBailEmail(tenant){
-  if(!tenant.email){alert("Pas d'email pour ce locataire");return;}
+// aTous : apres signature, la copie va au locataire, aux co-preneurs et au garant.
+async function sendBailEmail(tenant,aTous){
+  const bd=tenant.bail_data||{};
+  const gens=[{role:'locataire',nom:tenant.nom,email:tenant.email}];
+  if(aTous){
+    (tenant.colocataires||[]).forEach((c,i)=>gens.push({role:'co-preneur',nom:c.nom,email:bd.coloc_emails?.[i]}));
+    if(bd.gar_nom)gens.push({role:'garant',nom:bd.gar_nom,email:bd.gar_email});
+  }
+  const destinataires=gens.filter(g=>g.email),sansMail=gens.filter(g=>!g.email);
+  const manque=sansMail.length?'\n\nPas d\'adresse mail pour : '+sansMail.map(g=>g.nom+' ('+g.role+')').join(', ')+'. Remettez-leur une copie.':'';
+  if(!destinataires.length){alert("Aucune adresse mail pour envoyer le bail."+manque);return;}
   if(!tenant.bail_url){alert('Aucun bail enregistré pour ce locataire');return;}
   if(!BREVO_API_KEY)BREVO_API_KEY=ensureBrevoKey();
   if(!BREVO_API_KEY)return;
@@ -11875,23 +12628,26 @@ async function sendBailEmail(tenant){
   const fromEmail=isDubail?'savadur56@gmail.com':'antoinejosse56@gmail.com';
   const fromName=isDubail?'J&A SAVADUR':'Antoine JOSSE';
   const copyBcc=isDubail?[{email:'savadur56@gmail.com'}]:[];
-  const html=`<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto">
-    <p>Bonjour ${tenant.nom},</p>
-    <p>Veuillez trouver ci-joint votre contrat de bail signé.</p>
-    <p>Cordialement,<br>${fromName}</p>
-  </div>`;
   try{
     const pdfResp=await fetch(tenant.bail_url);
     if(!pdfResp.ok)throw new Error('Téléchargement du bail impossible (HTTP '+pdfResp.status+')');
     const pdfBlob=await pdfResp.blob();
     const b64=await blobToBase64(pdfBlob);
-    const resp=await fetch('https://api.brevo.com/v3/smtp/email',{
-      method:'POST',
-      headers:{'api-key':BREVO_API_KEY,'Content-Type':'application/json'},
-      body:JSON.stringify({sender:{name:fromName,email:fromEmail},to:[{email:tenant.email,name:tenant.nom}],...(copyBcc.length?{bcc:copyBcc}:{}),subject:'Votre contrat de bail',htmlContent:html,attachment:[{content:b64,name:'Bail_'+(tenant.nom||'locataire').replace(/[^a-zA-Z0-9]/g,'-')+'.pdf'}]})
-    });
-    if(!resp.ok){const t=await resp.text();throw new Error(t);}
-    alert('✓ Email envoyé à '+tenant.email);
+    const envoyes=[],rates=[];
+    for(const g of destinataires){
+      const html=`<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto">
+        <p>Bonjour ${escSig(g.nom)},</p>
+        <p>Veuillez trouver ci-joint ${g.role==='locataire'?'votre contrat de bail signé':'une copie du contrat de bail signé'}.</p>
+        <p>Cordialement,<br>${fromName}</p>
+      </div>`;
+      const resp=await fetch('https://api.brevo.com/v3/smtp/email',{
+        method:'POST',
+        headers:{'api-key':BREVO_API_KEY,'Content-Type':'application/json'},
+        body:JSON.stringify({sender:{name:fromName,email:fromEmail},to:[{email:g.email,name:g.nom}],...(copyBcc.length&&g.role==='locataire'?{bcc:copyBcc}:{}),subject:g.role==='locataire'?'Votre contrat de bail':'Copie du contrat de bail',htmlContent:html,attachment:[{content:b64,name:'Bail_'+(tenant.nom||'locataire').replace(/[^a-zA-Z0-9]/g,'-')+'.pdf'}]})
+      });
+      if(resp.ok)envoyes.push(g.email);else rates.push(g.nom+' : '+await resp.text());
+    }
+    alert((envoyes.length?'✓ Bail envoyé à '+envoyes.join(', '):'')+(rates.length?'\n\nÉchec pour '+rates.join(' ; '):'')+manque);
   }catch(e){alert('Erreur envoi email : '+e.message);}
 }
 
@@ -12046,6 +12802,8 @@ async function uploadAssuranceFile(tenantId,fileInput){
   const pb=document.getElementById('btn-preview-edl'),sb2=document.getElementById('btn-save-edl');
   if(pb)pb.disabled=stillBlockedBySortie;
   if(sb2)sb2.disabled=stillBlockedBySortie;
+  const distance=document.getElementById('btn-edl-distance');
+  if(distance)distance.disabled=stillBlockedBySortie;
 }
 
 // Lit l'etat courant du formulaire d'etat des lieux directement dans le DOM
@@ -12067,6 +12825,9 @@ function collectEdlFormData(){
       };
     });
   });
+  if(S.modal.edlType!=='sortie'){
+    data._radiateurs=Object.fromEntries(structure.map(room=>[room.key,{etat:q('edl-rad-'+room.key),obs:q('edl-radobs-'+room.key).trim()}]));
+  }
   return {
     id:edl.id,
     type:S.modal.edlType==='sortie'?'sortie':'entree',
@@ -12250,6 +13011,23 @@ function genEdlPDF(edl,tenant,entreeRef){
       rowIdx++;
     });
   });
+  const radiateurs=!isSortie&&edl.data?._radiateurs;
+  if(radiateurs){
+    roomBar('Essai des radiateurs');
+    (edl.structure||[]).forEach((room,i)=>{
+      const r=radiateurs[room.key]||{};
+      const lignes=doc.splitTextToSize(r.obs||'—',cols[2].w-4);
+      const h=Math.max(rowH,lignes.length*3.4+1.8);
+      checkBreak(h);
+      if(i%2===1){doc.setFillColor(...C.bg2);doc.rect(marginX,y,pageW-2*marginX,h,'F');}
+      setColor(C.text);doc.text(room.label,marginX+2,y+3.6,{maxWidth:cols[0].w-3});
+      setColor(r.etat==='froid'?C.red:C.text);
+      doc.text(EDL_RADIATEUR[r.etat]||'—',marginX+cols[0].w+2,y+3.6);
+      setColor(C.text);
+      lignes.forEach((l,j)=>doc.text(l,marginX+cols[0].w+cols[1].w+2,y+3.6+j*3.4));
+      y+=h;
+    });
+  }
   y+=4;
 
   if(edl.observations){
@@ -12984,7 +13762,7 @@ function bindAll(){
     if(!t){alert('Locataire introuvable');return;}
     S.modal={type:'field-documents',tenant:t};render();
     // une signature a pu arriver depuis l'ouverture de l'application
-    if(isAdmin()){await chargerSignatures();if(S.modal?.type==='field-documents'&&S.modal.tenant===t)render();}
+    if(isAdmin()){await Promise.all([chargerSignatures(),relireDocumentsLocataire(t)]);if(S.modal?.type==='field-documents'&&S.modal.tenant===t)render();}
   });
   lierSignatures();
   const btnEmailBail=document.getElementById('btn-email-bail');
@@ -13088,9 +13866,8 @@ function bindAll(){
         Object.assign(t,tenantSync);
         window.open(freshUrl,'_blank');
         closeModal();render();
-        if(t.email&&confirm('✓ Bail enregistré et signé.\n\nL\'envoyer par email à '+t.nom+' ('+t.email+') maintenant ?')){
-          sendBailEmail(t);
-        }
+        // Tout le monde a signe : la copie part a chacun.
+        await sendBailEmail(t,true);
       }finally{btnSaveBail.disabled=false;btnSaveBail.textContent='✓ Enregistrer le bail signé';}
     };
   }
@@ -13103,12 +13880,19 @@ function bindAll(){
       uploadEdlPhoto(S.modal.edl.id,roomKey,itemKey,el);
     });
     document.querySelectorAll('[data-assurance-upload]').forEach(el=>el.onchange=()=>uploadAssuranceFile(el.dataset.assuranceUpload,el));
+    // Conserve la saisie des radiateurs si la fenetre est redessinee.
+    document.querySelectorAll('[data-radiateur]').forEach(el=>el.oninput=()=>{
+      const k=el.dataset.radiateur;
+      S.modal.edl._radiateurs={...(S.modal.edl._radiateurs||{}),[k]:{etat:document.getElementById('edl-rad-'+k).value,obs:document.getElementById('edl-radobs-'+k).value}};
+    });
     const btnPreviewEdl=document.getElementById('btn-preview-edl');
     if(btnPreviewEdl)btnPreviewEdl.onclick=async()=>{
       const tChkA=S.modal.tenant||{};
       const assuranceOkChk=S.modal.edl?._assuranceOverride&&(S.modal.edl?._assuranceOverrideReason||'').trim();
       if(!tChkA.assurance_url&&!assuranceOkChk){alert("Assurance habitation non enregistrée pour ce locataire (ou motif de contournement manquant).");return;}
       if(edlEauFroideManquante(tChkA)){alert("Relevé du compteur d'eau froide obligatoire pour générer l'état des lieux.");return;}
+      const radPreview=edlRadiateursManquants();
+      if(radPreview.length){alert(messageRadiateurs(radPreview));return;}
       if(!sigDataUrl('edl-paraphe-bailleur')||!sigDataUrl('edl-paraphe-locataire')){
         if(!confirm('Le paraphe du bailleur ou du locataire est vide. Continuer quand même ?'))return;
       }
@@ -13128,6 +13912,8 @@ function bindAll(){
       const assuranceOkSave=S.modal.edl?._assuranceOverride&&(S.modal.edl?._assuranceOverrideReason||'').trim();
       if(!t.assurance_url&&!assuranceOkSave){alert("Assurance habitation non enregistrée pour ce locataire (ou motif de contournement manquant).");return;}
       if(edlEauFroideManquante(t)){alert("Relevé du compteur d'eau froide obligatoire pour enregistrer l'état des lieux.");return;}
+      const radSave=edlRadiateursManquants();
+      if(radSave.length){alert(messageRadiateurs(radSave));return;}
       if(!sigDataUrl('edl-sig-bailleur')||!sigDataUrl('edl-sig-locataire')){
         alert('Les 2 signatures (bailleur et locataire) sont requises avant enregistrement.');return;
       }
