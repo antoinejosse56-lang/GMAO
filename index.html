@@ -1825,6 +1825,15 @@ function passerOutre(type){
   const message=document.getElementById('bail-incomplet');
   if(message)message.style.display=ok?'none':'';
 }
+// Change le type de bail sans redessiner le formulaire : saisie et signatures restent.
+function choisirTypeBail(type){
+  S.modal.bail={...S.modal.bail,type_bail:type};
+  const commercial=type==='commercial';
+  document.getElementById('bail-type-habitation').classList.toggle('btn-p',!commercial);
+  document.getElementById('bail-type-commercial').classList.toggle('btn-p',commercial);
+  document.getElementById('bail-loyer-libelle').textContent='Loyer mensuel (€ '+(commercial?'HT':'charges non comprises')+')';
+  document.getElementById('bail-habitation').style.display=commercial?'none':'';
+}
 function edlEauFroideManquante(t){
   return isNaN(parseFloat(document.getElementById('edl-eau-froide')?.value));
 }
@@ -9786,8 +9795,8 @@ function renderModal(){
     html=`${mhd('📝 Générer le bail'+(t.nom?' — '+t.nom:''))}
     ${isDraftPending?`<div style="font-size:12px;background:var(--bg2);color:var(--text2);padding:8px 10px;border-radius:var(--radius);margin-bottom:10px">📝 Brouillon enregistré — prêt à être signé.</div>`:''}
     <div style="display:flex;gap:8px;margin-bottom:12px">
-      <button type="button" class="btn btn-sm ${bail.type_bail!=='commercial'?'btn-p':''}" onclick="S.modal.bail={...S.modal.bail,type_bail:'habitation'};render()">Habitation (loi Alur)</button>
-      <button type="button" class="btn btn-sm ${bail.type_bail==='commercial'?'btn-p':''}" onclick="S.modal.bail={...S.modal.bail,type_bail:'commercial'};render()">Commercial</button>
+      <button type="button" id="bail-type-habitation" class="btn btn-sm ${bail.type_bail!=='commercial'?'btn-p':''}" onclick="choisirTypeBail('habitation')">Habitation (loi Alur)</button>
+      <button type="button" id="bail-type-commercial" class="btn btn-sm ${bail.type_bail==='commercial'?'btn-p':''}" onclick="choisirTypeBail('commercial')">Commercial</button>
     </div>
 
     <div class="sec" style="margin-bottom:8px">🏠 Le logement <span style="font-size:11px;color:var(--text2);text-transform:none;font-weight:400">(fiche du bien — Topologie)</span></div>
@@ -9878,7 +9887,7 @@ function renderModal(){
 
     <div class="sec" style="margin-top:12px;margin-bottom:8px">💰 Conditions financières</div>
     <div class="g2c">
-      <div class="form-group"><label>Loyer mensuel (€ ${bail.type_bail==='commercial'?'HT':'charges non comprises'})</label><input id="bail-loyer" type="number" value="${bail.loyer_ref||t.loyer_ref||0}"></div>
+      <div class="form-group"><label id="bail-loyer-libelle">Loyer mensuel (€ ${bail.type_bail==='commercial'?'HT':'charges non comprises'})</label><input id="bail-loyer" type="number" value="${bail.loyer_ref||t.loyer_ref||0}"></div>
       <div class="form-group"><label>Charges mensuelles (€)</label><input id="bail-charges" type="number" value="${bail.charges||t.charges||0}"></div>
     </div>
     <div class="g2c">
@@ -9886,7 +9895,7 @@ function renderModal(){
       <div class="form-group"><label>Jour de paiement</label><input id="bail-jour-paiement" value="${bail.jour_paiement||'le 5 du mois'}"></div>
     </div>
     <div class="form-group"><label>Lieu / moyen de paiement</label><input id="bail-lieu-paiement" value="${bail.lieu_paiement||'Virement bancaire sur le compte du bailleur'}"></div>
-    ${bail.type_bail!=='commercial'?`
+    <div id="bail-habitation" style="${bail.type_bail==='commercial'?'display:none':''}">
     <div class="g2c">
       <div class="form-group"><label>Modalité de règlement des charges</label><select id="bail-charges-modalite">
         <option ${(bail.charges_modalite||'Forfait de charges')==='Forfait de charges'?'selected':''}>Forfait de charges</option>
@@ -9903,7 +9912,7 @@ function renderModal(){
       <div class="form-group"><label>Trimestre de référence IRL</label><input id="bail-irl-trimestre" value="${bail.irl_trimestre||''}" placeholder="1er trimestre 2026"></div>
     </div>
     <div class="form-group"><label>Travaux réalisés récemment (le cas échéant)</label><input id="bail-travaux" value="${bail.travaux||''}" placeholder="Nature et montant des travaux..."></div>
-    `:''}
+    </div>
 
     <div class="sec" style="margin-top:12px;margin-bottom:8px">📅 Durée et date</div>
     <div class="g2c">
@@ -12290,8 +12299,13 @@ function collectBailFormData(){
   // de la fiche du bien (Topologie), plus jamais d'inputs de ce formulaire -
   // une seule source, partagee par tous les locataires successifs.
   const lf=t.logement?findLogementFiche(t.logement):null;
+  // Meme type que celui affiche : choix en cours, sinon brouillon, sinon fiche du locataire.
+  const type=bail.type_bail||(t.bail_data?t.bail_data.type_bail:t.type_bail)||'habitation';
+  // Les champs propres a l'habitation restent dans la page, masques : un bail commercial les ignore.
+  const habitation=type!=='commercial';
+  const qh=id=>habitation?q(id):'';
   const out={
-    type_bail:bail.type_bail||'habitation',
+    type_bail:type,
     adresse:lf?.adresse||t.logement||'',appt:lf?.appt||'',type_logement:lf?.type_logement||'',surface:lf?.surface||'',
     etage:lf?.etage||'',annexes:lf?.annexes||'',
     type_habitat:lf?.type_habitat||'',regime:lf?.regime||'',periode_construction:lf?.periode_construction||'',
@@ -12307,9 +12321,9 @@ function collectBailFormData(){
     caution:parseFloat(q('bail-caution'))||0,
     jour_paiement:q('bail-jour-paiement'),lieu_paiement:q('bail-lieu-paiement'),
     date_entree:q('bail-date-entree'),duree:q('bail-duree'),lieu_sig:q('bail-lieu-sig'),
-    charges_modalite:q('bail-charges-modalite'),charges_detail:q('bail-charges-detail'),
-    eau_refacturee:!!document.getElementById('bail-eau-refacturee')?.checked,
-    date_revision:q('bail-date-revision'),irl_trimestre:q('bail-irl-trimestre'),travaux:q('bail-travaux'),
+    charges_modalite:qh('bail-charges-modalite'),charges_detail:qh('bail-charges-detail'),
+    eau_refacturee:habitation&&!!document.getElementById('bail-eau-refacturee')?.checked,
+    date_revision:qh('bail-date-revision'),irl_trimestre:qh('bail-irl-trimestre'),travaux:qh('bail-travaux'),
   };
   // Diagnostics obligatoires, tires de la fiche du bien (bien_documents) -
   // seuls les encore valides sont repris. Ceux manquants/perimes malgre le
