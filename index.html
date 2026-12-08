@@ -10858,6 +10858,10 @@ function renderModal(){
     <div class="form-group"><label>Actif</label>
       <select id="m-tact"><option value="true" ${t.actif!==false?'selected':''}>Oui</option><option value="false" ${t.actif===false?'selected':''}>Non (parti)</option></select>
     </div>
+    ${(S.tenants||[]).some(x=>x&&'relance_loyer' in x)?`<div class="form-group"><label>Rappel de loyer automatique</label>
+      <select id="m-trelance"><option value="true" ${t.relance_loyer!==false?'selected':''}>Oui</option><option value="false" ${t.relance_loyer===false?'selected':''}>Non</option></select>
+      <div style="font-size:11px;color:var(--text2);margin-top:3px">Mail le 20 si rien n'est saisi de la part du locataire ; la liste vous est envoyée le 18.${t.loyer_relance?.rappel?` Dernier rappel : ${dateLabel(t.loyer_relance.rappel)}.`:''}</div>
+    </div>`:''}
     <div class="form-group"><label>Notes</label><textarea id="m-tnotes">${t.notes||''}</textarea></div>
     <div class="sec" style="margin-top:12px;margin-bottom:8px">📎 Documents liés</div>
     <div class="form-group"><label>🔗 Lien vers le bail locatif (Drive/URL)</label>
@@ -12465,6 +12469,7 @@ async function saveModal(){
       bail_url:q('m-tbail-url')?.value||'',edl_url:q('m-tedl-url')?.value||'',
       assurance_url:q('m-tassur-url')?.value||'',
       ...(q('m-tassur-fin')?{assurance_fin:q('m-tassur-fin').value||null}:{}),
+      ...(q('m-trelance')?{relance_loyer:q('m-trelance').value!=='false'}:{}),
       date_entree:q('m-tent')?.value||null,date_sortie:q('m-tsort')?.value||null,
       tf_surface_m2:parseFloat(q('m-ttf-surf')?.value)||null,
       tf_surface_totale_m2:parseFloat(q('m-ttf-tot')?.value)||null,
