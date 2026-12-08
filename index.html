@@ -64,8 +64,8 @@ html,body{color-scheme:light!important;background:#fff!important;color:#1a1a1a!i
 .sidebar-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:99;cursor:pointer}
 @media(max-width:768px){
   .hamburger{display:flex}
-  .sidebar{position:fixed;top:0;left:0;height:100vh;z-index:100;transform:translateX(-100%);width:220px!important;min-width:220px!important;box-shadow:4px 0 20px rgba(0,0,0,.15)}
-  .sidebar.open{transform:translateX(0)}
+  .sidebar{position:fixed;top:0;left:0;height:100vh;z-index:100;transform:translateX(-100%);width:220px!important;min-width:220px!important}
+  .sidebar.open{transform:translateX(0);box-shadow:4px 0 20px rgba(0,0,0,.15)}
   .sidebar-overlay.open{display:block}
   .main{width:100vw}
   .topbar{padding:10px 12px;gap:8px}
@@ -137,6 +137,38 @@ tr:last-child td{border-bottom:none}
 .pill{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border-radius:20px;font-size:11px;border:0.5px solid var(--border2);color:var(--text2);cursor:pointer}
 .pill:hover{background:var(--bg2)}
 .pill.active{background:var(--green);border-color:var(--green);color:#fff}
+/* Accueil « Aujourd'hui » */
+.auj{max-width:1100px;margin:0 auto}
+.auj-tete{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.auj-tete img{height:40px;max-width:100px;width:auto;object-fit:contain;border-radius:8px}
+.auj-comptes{display:flex;gap:6px}
+.auj-comptes .pill{padding:5px 12px}
+.auj-cols{display:grid;grid-template-columns:minmax(0,1fr) 290px;gap:16px;align-items:start}
+.auj-listes{grid-column:1;grid-row:1}
+.auj-saisir{grid-column:2;grid-row:1}
+.auj-listes .sec{margin:4px 0 8px}
+.auj-listes .sec:not(:first-child){margin-top:14px}
+.auj-rouge{color:var(--red-text)}
+.auj-ligne{display:flex;align-items:center;gap:10px;background:var(--bg);border:0.5px solid var(--border);border-radius:var(--radius);padding:9px 10px;margin-bottom:6px}
+.auj-ligne.urgent{border-left:3px solid var(--red)}
+.auj-ligne .fg{min-width:0;overflow-wrap:anywhere}
+.auj-ligne .btn{min-width:82px;min-height:32px;flex-shrink:0}
+.auj-ico{font-size:18px;flex-shrink:0}
+.auj-plus-tard{margin-top:14px}
+.auj-plus-tard summary{cursor:pointer;font-size:12px;color:var(--text2);padding:6px 0}
+.auj-tuiles{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}
+.mobile-tile{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;min-height:70px;padding:8px 4px;border-radius:12px;color:#fff;font-size:12px;font-weight:600;line-height:1.2;text-align:center;cursor:pointer}
+.mobile-tile span{font-size:24px}
+.mobile-home-btn{display:none}
+@media(max-width:768px){
+  .content{padding:12px 12px 80px}
+  .auj-cols{display:flex;flex-direction:column;align-items:stretch;gap:12px}
+  .auj-comptes{width:100%}
+  .auj-tuiles{grid-template-columns:repeat(5,minmax(0,1fr));gap:6px}
+  .mobile-tile{min-height:66px;padding:6px 2px;border-radius:10px;font-size:10px}
+  .mobile-tile span{font-size:20px}
+  .mobile-home-btn{display:flex;align-items:center;justify-content:center;position:fixed;right:14px;bottom:14px;width:50px;height:50px;border-radius:50%;border:none;background:var(--green);color:#fff;font-size:22px;box-shadow:0 4px 14px rgba(0,0,0,.25);z-index:90;cursor:pointer}
+}
 .wo-card{background:var(--bg);border:0.5px solid var(--border);border-radius:var(--radius-lg);padding:12px;margin-bottom:10px}
 .tool-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
 .dot-green{background:var(--green)}.dot-amber{background:var(--amber)}.dot-red{background:var(--red)}
@@ -2634,6 +2666,7 @@ function vueAutorisee(vue){
 }
 // Retire de l'ecran ce qu'un compte limite ne peut pas ouvrir.
 function appliquerDroitsPages(){
+  if(S.view==='dashboard')S.view='mobile_home'; // ancien tableau de bord, fondu dans « Aujourd'hui »
   if(!vueAutorisee(S.view)){S.view='mobile_home';S.modal=null;}
   if(S.fieldMode&&!vueAutorisee('locatif')){S.fieldMode=false;S.modal=null;}
   const type=S.modal?.type;
@@ -2774,7 +2807,7 @@ const ALL_TABS_LABELS = {
 // - distincte d'ALL_TABS_LABELS qui est incomplete pour cet usage (ne
 // contient pas chantiers/reservations/factures, utilises ailleurs).
 const USER_FORM_TABS=[
-  ['dashboard','Tableau de bord'],['workorders','Bons de travaux'],['chantiers','Chantiers'],
+  ['workorders','Bons de travaux'],['chantiers','Chantiers'],
   ['tools','Outils'],['consommables','Consommables'],['loans','Prêts outils'],
   ['vehicles','Véhicules'],['maintenance','Gammes'],['reservations','Réservations'],
   ['rangements','Rangements'],['famille','Famille'],
@@ -2949,8 +2982,7 @@ function navItems(){
   const nbARapprocher=getReleveARapprocher('all').length;
   const allGroups = [
     {group:'Principal', items:[
-      {id:'mobile_home', label:'Accueil mobile', icon:'📱'},
-      {id:'dashboard', label:'Tableau de bord', icon:'⊞'},
+      {id:'mobile_home', label:'Aujourd’hui', icon:'📌'},
       {id:'workorders', label:'Bons de travaux', icon:'◪', badge: openWO},
       {id:'chantiers', label:'Chantiers', icon:'🏗️'},
       {id:'maintenance', label:'Gammes entretien', icon:'◌'},
@@ -3003,15 +3035,14 @@ function navItems(){
   // Apply visible_tabs filter
   const visibleTabs = getUserVisibleTabs();
   if(!visibleTabs) return allGroups;
-  return allGroups.map(g=>({...g, items:g.items.filter(i=>visibleTabs.includes(i.id))})).filter(g=>g.items.length>0);
+  return allGroups.map(g=>({...g, items:g.items.filter(i=>i.id==='mobile_home'||visibleTabs.includes(i.id))})).filter(g=>g.items.length>0);
 }
 
 
 function renderApp(){
   const navs = navItems();
   const views = {
-    mobile_home: renderMobileHome(),
-    dashboard: renderDashboard(),
+    mobile_home: renderAccueil(),
     workorders: renderWorkOrders(),
     chantiers: renderChantiers(),
     tools: renderTools(),
@@ -3062,7 +3093,7 @@ function renderApp(){
     users: isAdmin()?`<button class="btn btn-p" id="btn-add-user">+ Utilisateur</button>`:'',
     asset_detail: `<button class="btn" id="btn-back">← Retour</button>${canEdit()?`<button class="btn btn-p" id="btn-add-wo-asset" style="margin-left:6px">+ Bon de travaux</button>`:''}`
   };
-  const titles = {dashboard:'Tableau de bord',assets:'Équipements',tasks:'Échéances',workorders:'Bons de travaux',chantiers:'Chantiers',tools:'Inventaire outils',consommables:'Inventaire consommables',rangements:'Gestion des rangements',etiquettes:'Étiquettes & QR Code',loans:"Prêts d'outils",vehicles:'Mes véhicules',locatif:'Gestion locative',compteurs:'Compteurs & Relevés',finances:'Coûts & Revenus',factures:'Factures & Rapprochement',factures:'Gestion des factures',topology:'Topologie des biens',maintenance:"Gammes d'entretien",users:'Utilisateurs',famille:'Suivi famille',settings:'Paramètres',
+  const titles = {mobile_home:'Aujourd’hui',assets:'Équipements',tasks:'Échéances',workorders:'Bons de travaux',chantiers:'Chantiers',tools:'Inventaire outils',consommables:'Inventaire consommables',rangements:'Gestion des rangements',etiquettes:'Étiquettes & QR Code',loans:"Prêts d'outils",vehicles:'Mes véhicules',locatif:'Gestion locative',compteurs:'Compteurs & Relevés',finances:'Coûts & Revenus',factures:'Factures & Rapprochement',factures:'Gestion des factures',topology:'Topologie des biens',maintenance:"Gammes d'entretien",users:'Utilisateurs',famille:'Suivi famille',settings:'Paramètres',
     bien_savadur:'Bien — SAVADUR',bien_perso:'Bien — Perso',
     locatif_savadur:'Gestion locative — SAVADUR',locatif_perso:'Gestion locative — Perso',
     compteurs_savadur:'Compteurs & Relevés — SAVADUR',compteurs_perso:'Compteurs & Relevés — Perso',
@@ -3104,78 +3135,11 @@ function renderApp(){
       <div class="content">${views[S.view]||''}</div>
     </div>
     <div class="sidebar-overlay" id="sidebar-overlay"></div>
-    <button class="mobile-home-btn" onclick="S.view='mobile_home';render()">&#127968;</button>
+    ${S.view==='mobile_home'?'':`<button class="mobile-home-btn" title="Aujourd’hui" onclick="S.view='mobile_home';render()">&#127968;</button>`}
     <datalist id="fournisseurs-list">${(S.fournisseurs||[]).map(fr=>`<option value="${(fr.nom||'').replace(/"/g,'&quot;')}">`).join('')}</datalist>
     ${S.modal ? renderModal() : ''}
   </div>`;
 }
-
-function renderDashboard(){
-  const assets = getFilteredAssets();
-  const wos = getFilteredWOs();
-  const loanedN = S.loans.filter(l=>!l.returned).length;
-  const ouvertsTous = wos.filter(w=>w.status==='open');
-  const openWO = ouvertsTous.filter(w=>btDansEcheance(w,'proches')).length;
-  const plusTard = ouvertsTous.length-openWO;
-  const dubailAssetIdSet=isDubailProfile()?getDubailAssetIds():null;
-  const upcoming = S.maintenanceTemplates.filter(mt=>{
-    if(dubailAssetIdSet&&mt.asset_id&&!dubailAssetIdSet.has(mt.asset_id))return false;
-    if(dubailAssetIdSet&&!mt.asset_id)return false;
-    const d = mt.type==='periodic' ? mt.next_due : mt.due_date;
-    const n = daysUntil(d); return n!==null && n<=60 && n>=-10;
-  }).sort((a,b)=>new Date(a.type==='periodic'?a.next_due:a.due_date)-new Date(b.type==='periodic'?b.next_due:b.due_date)).slice(0,5);
-
-  // Regroupe chaque BT ouvert par bien (topo_ref) ou vehicule/equipement
-  // (asset_id) pour le tableau ci-dessous - meme principe de libelle que
-  // renderFactures/renderChantiers, mais tri simple en une seule table
-  // (demande explicite : "un tableau", pas des sous-groupes par carte).
-  const woLabel=(w)=>{
-    if(w.topo_ref?.propName)return {icon:'🏠',label:w.topo_ref.propName,detail:[w.topo_ref.zoneName,w.topo_ref.subName].filter(Boolean).join(' › ')};
-    const asset=w.asset_id?S.assets.find(a=>a.id===w.asset_id):null;
-    if(asset){
-      const isVeh=asset.category==='Véhicule'||asset.category==='Bateau';
-      return {icon:isVeh?'🚗':'🔧',label:asset.name,detail:''};
-    }
-    return {icon:'—',label:'Sans bien / véhicule',detail:''};
-  };
-  const openWOs=ouvertsTous.filter(w=>btDansEcheance(w,'proches')).map(w=>({w,g:woLabel(w)}))
-    .sort((a,b)=>a.g.label.localeCompare(b.g.label)||echeanceBt(a.w).localeCompare(echeanceBt(b.w)));
-
-  return `<div class="g3" style="margin-bottom:16px">
-    <div class="stat"><div class="stat-l">Équipements</div><div class="stat-v">${assets.length}</div></div>
-    <div class="stat"><div class="stat-l">Bons à faire</div><div class="stat-v" style="color:var(--amber)">${openWO}</div></div>
-    <div class="stat"><div class="stat-l">Outils prêtés</div><div class="stat-v">${loanedN}</div></div>
-  </div>
-  <div class="card" style="margin-bottom:12px">
-    <div class="sec">Prochaines gammes (60j)</div>
-    ${upcoming.map(mt=>{
-      const d = mt.type==='periodic' ? mt.next_due : mt.due_date;
-      const days = daysUntil(d);
-      const asset = S.assets.find(a=>a.id===mt.asset_id);
-      return `<div class="row"><div class="fg"><div class="fgs">${mt.name}</div><div class="fgsub">${asset?.name||'—'}</div></div>
-        <span class="badge ${days<0?'bred':days<=15?'bamber':'bblue'}">${days<0?`${-days}j retard`:`${days}j`}</span></div>`;
-    }).join('')}
-    ${upcoming.length===0?'<div style="font-size:12px;color:var(--text2)">Aucune échéance proche.</div>':''}
-  </div>
-  <div class="card">
-    <div class="sec">Bons de travaux à faire (${openWOs.length}) — triés par bien / véhicule</div>
-    ${openWOs.length>0?`<div style="overflow-x:auto"><table>
-      <thead><tr><th>Bien / Véhicule</th><th>Bon de travaux</th><th>Catégorie</th><th>Échéance</th><th></th></tr></thead>
-      <tbody>
-      ${openWOs.map(({w,g})=>`<tr>
-        <td style="font-size:12px;white-space:nowrap">${g.icon} ${g.label}${g.detail?`<div style="font-size:10px;color:var(--text2)">${g.detail}</div>`:''}</td>
-        <td style="font-size:13px;font-weight:500">${w.title}</td>
-        <td><span class="badge ${w.category==='Urgence'?'bred':'bamber'}" style="font-size:10px">${w.category||'—'}</span></td>
-        <td style="font-size:12px;white-space:nowrap;${echeanceBt(w)&&echeanceBt(w)<jourDans(0)?'color:var(--red);font-weight:600':''}">${dateLabel(echeanceBt(w))}</td>
-        <td><button class="btn btn-sm" data-view-wo="${w.id}">👁</button></td>
-      </tr>`).join('')}
-      </tbody>
-    </table></div>`:'<div style="font-size:12px;color:var(--text2)">Aucun bon à faire.</div>'}
-    ${plusTard?`<div style="font-size:11px;color:var(--text3);margin-top:8px">+ ${plusTard} prévu${plusTard>1?'s':''} dans ${BT_HORIZON_JOURS} jours ou plus</div>`:''}
-  </div>`;
-}
-
-
 
 function renderAssetDetail(a){
   const woList = S.workOrders.filter(w=>w.asset_id===a.id);
@@ -4762,77 +4726,207 @@ function renderVehicles(){
   +(resasLodgify.length?'<h3 style="margin:20px 0 10px">Déclaration taxe de séjour</h3>'+taxeTable:'');
 }
 
-function renderMobileHome(){
-  const now=new Date();
-  const dateStr=now.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"});
-  const timeStr=now.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});
-  // Quick stats
-  const openWO=(S.workOrders||S.work_orders||[]).filter(w=>w.status==="open"&&btDansEcheance(w,'proches')).length;
-  const loanedN=(S.loans||[]).filter(l=>!l.returned).length;
-  return '<div style="padding:16px;max-width:480px;margin:0 auto">'
-    // Header
-    +'<div style="background:linear-gradient(135deg,#185FA5,#1D9E75);border-radius:16px;padding:20px;margin-bottom:20px;color:#fff">'
-      +'<div style="display:flex;align-items:center;gap:12px;margin-bottom:10px">'
-        +'<img src="'+marqueCompte().logo+'" alt="" style="height:52px;max-width:110px;width:auto;object-fit:contain;border-radius:10px;background:#fff;padding:4px">'
-        +'<div><div style="font-size:16px;font-weight:700">GMAO</div><div style="font-size:11px;opacity:0.8">'+marqueCompte().nom+'</div></div>'
-      +'</div>'
-      +'<div style="font-size:13px;opacity:0.85">'+dateStr+'</div>'
-      +'<div style="font-size:28px;font-weight:700;margin:4px 0">'+timeStr+'</div>'
-      +'<div style="font-size:12px;opacity:0.8">Bonjour, '+(S.currentUser?.name||"Antoine")+' 👋</div>'
-    +'</div>'
-    // Alerts
-    +(openWO||(loanedN&&vueAutorisee('tools'))?'<div style="background:#FFF3CD;border-radius:12px;padding:12px;margin-bottom:16px;font-size:12px">'
-      +(openWO?'<div>📋 '+openWO+' bon'+(openWO>1?"s":"")+" de travaux à faire"+'</div>':'')
-      +(loanedN&&vueAutorisee('tools')?'<div>🔧 '+loanedN+' outil'+(loanedN>1?"s":"")+" en prêt</div>":'')
-    +'</div>':'')
-    // Tiles grid
-    +'<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:14px;margin-bottom:20px">'
-+'<div class="mobile-tile" data-vue="compteurs" data-nav="compteurs" style="background:#185FA5" onclick="S.view=\'compteurs\';render()">'
-  +'<div style="font-size:36px;margin-bottom:8px">💧</div>'
-  +'<div style="font-size:13px;font-weight:600;color:#fff">Relevé compteur</div>'
-+'</div>'
-+'<div class="mobile-tile" data-vue="locatif" data-nav="locatif" style="background:#1D9E75" onclick="S.view=\'locatif\';render()">'
-  +'<div style="font-size:36px;margin-bottom:8px">💰</div>'
-  +'<div style="font-size:13px;font-weight:600;color:#fff">Saisie loyer</div>'
-+'</div>'
-+'<div class="mobile-tile" data-vue="reservations" data-nav="reservations" style="background:#9B59B6" onclick="S.view=\'reservations\';render()">'
-  +'<div style="font-size:36px;margin-bottom:8px">🏠</div>'
-  +'<div style="font-size:13px;font-weight:600;color:#fff">Location meublée</div>'
-+'</div>'
-+'<div class="mobile-tile" data-vue="famille" data-nav="famille" style="background:#F39C12" onclick="S.view=\'famille\';S.familleTab=\'creche\';render()">'
-  +'<div style="font-size:36px;margin-bottom:8px">🍼</div>'
-  +'<div style="font-size:13px;font-weight:600;color:#fff">Crèche du jour</div>'
-+'</div>'
-+'<div class="mobile-tile" data-vue="famille" data-nav="famille" style="background:#E74C3C" onclick="S.view=\'famille\';S.familleTab=\'ecole\';render()">'
-  +'<div style="font-size:36px;margin-bottom:8px">🏫</div>'
-  +'<div style="font-size:13px;font-weight:600;color:#fff">École du jour</div>'
-+'</div>'
-+'<div class="mobile-tile" data-vue="workorders" data-nav="workorders" style="background:#2C3E50" onclick="S.view=\'workorders\';render()">'
-  +'<div style="font-size:36px;margin-bottom:8px">📋</div>'
-  +'<div style="font-size:13px;font-weight:600;color:#fff">Bon de travaux</div>'
-+'</div>'
-+'<div class="mobile-tile" data-vue="tools" data-nav="tools" style="background:#7F8C8D" onclick="S.view=\'tools\';render()">'
-  +'<div style="font-size:36px;margin-bottom:8px">🔧</div>'
-  +'<div style="font-size:13px;font-weight:600;color:#fff">Prêt outil</div>'
-+'</div>'
-+'<div class="mobile-tile" data-vue="locatif" style="background:#8E44AD" onclick="S.fieldMode=true;render()">'
-  +'<div style="font-size:36px;margin-bottom:8px">📋</div>'
-  +'<div style="font-size:13px;font-weight:600;color:#fff">Baux & États des lieux</div>'
-+'</div>'
-+'<div class="mobile-tile" data-vue="factures" style="background:#D35400" onclick="S.modal={type:\'add-facture\'};render()">'
-  +'<div style="font-size:36px;margin-bottom:8px">📸</div>'
-  +'<div style="font-size:13px;font-weight:600;color:#fff">Facture (photo)</div>'
-+'</div>'
-+'<div class="mobile-tile" data-vue="vehicles" style="background:#C0392B" onclick="S.modal={type:\'add-vehicule-releve\',quickPlein:true};render()">'
-  +'<div style="font-size:36px;margin-bottom:8px">⛽</div>'
-  +'<div style="font-size:13px;font-weight:600;color:#fff">Plein carburant</div>'
-+'</div>'
-    +'</div>'
-    // Install PWA hint
-    +'<div style="text-align:center;font-size:11px;color:var(--text3);padding:8px">'
-      +'Installer l\'app : Menu Chrome → Ajouter à l\'écran d\'accueil'
-    +'</div>'
-  +'</div>';
+// ── Écran « Aujourd'hui » : la seule page d'accueil, sur téléphone comme sur PC ──
+// Rien n'est modifié ici : chaque ligne reprend un calcul déjà utilisé ailleurs
+// et son bouton renvoie vers l'écran (ou le bouton) qui fait le travail.
+function aujourdhuiLignes(){
+  const lignes=[];
+  const ajoute=(urgent,compte,icone,titre,detail,libelle,attr)=>lignes.push({urgent,compte,icone,titre,detail:detail||'',libelle,attr});
+  const euros=n=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'}).format(n||0);
+  const nb=(n,un,plusieurs)=>n+' '+(n>1?plusieurs:un);
+  const admin=isAdmin();
+  const maintenant=new Date(),an=maintenant.getFullYear(),m=maintenant.getMonth();
+  const mois=['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'][m];
+  const debutMois=new Date(an,m,1).toLocaleDateString('sv-SE'),finMois=new Date(an,m+1,0).toLocaleDateString('sv-SE');
+  const compteDe=t=>dubailFilter(t.logement||'')?'savadur':'perso';
+  const ou=t=>String(t.logement||'').split(' — ').slice(1).join(' — ')||t.logement||''; // « 3ème gauche »
+
+  // Loyers et assurances : mêmes locataires que l'onglet Dettes (actifs)
+  const locataires=(S.tenants||[]).filter(t=>t.actif!==false&&vueAutorisee('locatif_'+compteDe(t)));
+  const aPointer={savadur:[],perso:[]},sansDate={savadur:[],perso:[]};
+  locataires.forEach(t=>{
+    const c=compteDe(t);
+    // le mois en cours n'est pas encore un impaye : il est dans « a pointer »
+    const du=calcDetteLigne(t,mois,an,false).detteFinale;
+    if(du>0.01)ajoute(du>=50,c,'💶',t.nom+' : '+euros(du)+' à recevoir',[ou(t),'avant '+mois.toLowerCase()].filter(Boolean).join(' · '),'Voir','data-auj="locatif_'+c+':dettes"');
+    const present=(!t.date_entree||String(t.date_entree).slice(0,10)<=finMois)&&(!t.date_sortie||String(t.date_sortie).slice(0,10)>=debutMois);
+    if(!present)return;
+    if(Number(t.loyer_ref)>0&&!(S.rentPayments||[]).some(p=>p.tenant_id===t.id&&p.annee===an&&p.mois===mois))aPointer[c].push(t);
+    if(!assuranceDateDisponible())return;
+    if(!t.assurance_fin){sansDate[c].push(t);return;}
+    const j=Math.round((new Date(t.assurance_fin+'T00:00:00')-new Date().setHours(0,0,0,0))/86400000);
+    if(j<=30)ajoute(j<=7,c,'🛡️','Assurance de '+t.nom+(j<0?' échue':' à renouveler'),
+      (j<0?'Depuis le ':'Avant le ')+dateLabel(t.assurance_fin)+' · '+ou(t),'Fiche',
+      admin?'data-edit-tenant="'+t.id+'"':'data-auj="locatif_'+c+':tenants"');
+  });
+
+  if(vueAutorisee('workorders')){
+    const compteBt=w=>{
+      if(w.topo_ref?.propName)return dubailFilter(w.topo_ref.propName)?'savadur':'perso';
+      const a=w.asset_id&&S.assets.find(x=>x.id===w.asset_id);
+      return a?(a.compte||(dubailFilter(a.name)||dubailFilter(a.location||'')?'savadur':'perso')):null;
+    };
+    // En retard de plus d'un mois : une seule ligne, sinon les vieux bons noient les urgences
+    const vieux={};
+    getFilteredWOs().filter(w=>w.status==='open'&&btDansEcheance(w,'proches'))
+      .sort((a,b)=>echeanceBt(a).localeCompare(echeanceBt(b)))
+      .forEach(w=>{
+        const e=echeanceBt(w),retard=!!e&&e<jourDans(0),urgence=w.category==='Urgence';
+        if(!urgence&&e&&e<jourDans(-30)){const c=compteBt(w)||'';(vieux[c]=vieux[c]||[]).push(w);return;}
+        const lieu=w.topo_ref?.propName?[w.topo_ref.propName,w.topo_ref.zoneName].filter(Boolean).join(' › '):(S.assets.find(a=>a.id===w.asset_id)?.name||'');
+        const quand=!e?'':retard?'en retard depuis le '+dateLabel(e):e===jourDans(0)?'pour aujourd’hui':'pour le '+dateLabel(e);
+        ajoute(retard||urgence,compteBt(w),'📋',w.title||'Bon de travaux',[lieu,quand].filter(Boolean).join(' · '),'Ouvrir','data-view-wo="'+w.id+'"');
+      });
+    Object.entries(vieux).forEach(([c,l])=>ajoute(false,c||null,'🕰️',nb(l.length,'bon de travaux','bons de travaux')+' en retard de plus d’un mois',
+      l.slice(0,3).map(w=>w.title).join(', ')+(l.length>3?'…':''),'Voir','data-auj="workorders:retard"'));
+  }
+
+  if(admin){
+    const attente={};
+    (S.signatures||[]).filter(s=>!s.annule_le).forEach(s=>{
+      const t=S.tenants.find(x=>x.id===s.tenant_id);
+      if(!t)return;
+      const c=compteDe(t);
+      if(s.nature==='constats'){
+        if(s.depose_le&&!s.traite_le)ajoute(true,c,'📷','Défauts reçus de '+s.nom,ou(t),'Examiner','data-constats-examen="'+s.id+'"');
+        return;
+      }
+      if(mentionARelire(s)){ajoute(true,c,'✍️','Mention manuscrite à relire : '+s.nom,ou(t),'Relire','data-mention-relire="'+s.id+'"');return;}
+      if(s.signe_le){
+        const duLot=s.nature==='acte'?S.signatures.filter(x=>x.lot===s.lot&&!x.annule_le):[s];
+        if(!s.finalise_le&&s.nature!=='attestation'&&duLot[0]===s&&duLot.every(x=>x.signe_le&&!mentionARelire(x)))
+          ajoute(true,c,'✍️','Signature à terminer : '+s.nom,ou(t),'Terminer','data-signature-terminer="'+s.id+'"');
+        return;
+      }
+      (attente[t.id+'|'+s.nom]=attente[t.id+'|'+s.nom]||[]).push({s,t,expire:new Date(s.expire_le)<new Date()});
+    });
+    Object.values(attente).forEach(g=>{
+      const{s,t}=g[0];
+      const expire=g.every(x=>x.expire),nonParti=g.some(x=>!x.s.envoye_le);
+      const suite=nonParti?'mail non parti':'envoyé le '+dateLabel(s.envoye_le)+', '+(g.some(x=>x.s.ouvert_le)?'ouvert':'pas encore ouvert');
+      ajoute(expire||nonParti,compteDe(t),'✍️',(expire?'Lien de signature expiré : ':'Signature attendue : ')+s.nom,
+        [ou(t),suite,g.length>1?g.length+' demandes':''].filter(Boolean).join(' · '),
+        g.length>1?'Voir':'Relancer',
+        g.length>1?'data-field-docs="'+t.id+'"':'data-signature-relancer="'+s.id+'"');
+    });
+    locataires.forEach(t=>{
+      const due=tfRegulStatus(t);
+      if(due)ajoute(false,compteDe(t),'🏛️','Taxe foncière '+due.annee+' à régulariser : '+t.nom,ou(t),'Lettre','data-open-regul-tf="'+t.id+'"');
+    });
+  }
+
+  ['savadur','perso'].forEach(c=>{
+    // urgent a partir du 20 du mois (choix du 08/12/2026)
+    if(aPointer[c].length)ajoute(maintenant.getDate()>=20,c,'🧾',nb(aPointer[c].length,'loyer','loyers')+' de '+mois.toLowerCase()+' à pointer',
+      aPointer[c].map(t=>t.nom).join(', '),'Pointer','data-auj="locatif_'+c+':loyers"');
+  });
+
+  const vueFactures=['factures_savadur','factures_perso'].find(v=>vueAutorisee(v));
+  const recus=(S.facturesAValider||[]).filter(f=>f.statut==='en_attente');
+  if(vueFactures&&recus.length){
+    const ecartes=recus.filter(favProbablementPas).length;
+    ajoute(false,null,'📥',nb(recus.length,'fichier reçu','fichiers reçus')+' à trier',
+      !ecartes?'':ecartes<recus.length?'dont '+ecartes+' sans entreprise ni montant':ecartes>1?'aucun ne ressemble à une facture':'ne ressemble pas à une facture',
+      'Trier','data-auj="'+vueFactures+':a_valider"');
+  }
+  const devis=(S.devisAValider||[]).filter(d=>d.statut==='en_attente').length;
+  if(devis&&vueAutorisee('chantiers'))ajoute(false,null,'📐',nb(devis,'devis','devis')+' à valider','','Trier','data-auj="chantiers:devis"');
+  const documents=(S.documentsAValider||[]).filter(d=>d.statut==='en_attente').length;
+  const vueBiens=admin?'topology':['bien_savadur','bien_perso'].find(v=>vueAutorisee(v));
+  if(documents&&vueBiens)ajoute(false,null,'📄',nb(documents,'document','documents')+' à classer','','Classer','data-auj="'+vueBiens+'"');
+  if(admin){
+    const releve=getReleveARapprocher('all').length;
+    if(releve)ajoute(false,'savadur','🏦',nb(releve,'opération bancaire','opérations bancaires')+' à rapprocher','Relevé bancaire','Rapprocher','data-auj="releve_savadur"');
+  }
+  ['savadur','perso'].forEach(c=>{
+    if(sansDate[c].length)ajoute(false,c,'🛡️',nb(sansDate[c].length,'locataire','locataires')+' sans date d’assurance',
+      sansDate[c].map(t=>t.nom).join(', '),'Voir','data-auj="locatif_'+c+':tenants"');
+  });
+  return lignes;
+}
+
+// Gammes des 60 jours, bons plus lointains, outils prêtés : à savoir, rien à faire tout de suite.
+function aujourdhuiPlusTard(){
+  const lignes=[];
+  if(vueAutorisee('maintenance')||vueAutorisee('workorders')){
+    const ids=isDubailProfile()?getDubailAssetIds():null;
+    (S.maintenanceTemplates||[]).filter(mt=>{
+      if(ids&&(!mt.asset_id||!ids.has(mt.asset_id)))return false;
+      const j=daysUntil(mt.type==='periodic'?mt.next_due:mt.due_date);
+      return j!==null&&j<=60&&j>=-10;
+    }).sort((a,b)=>new Date(a.type==='periodic'?a.next_due:a.due_date)-new Date(b.type==='periodic'?b.next_due:b.due_date))
+      .forEach(mt=>{
+        const j=daysUntil(mt.type==='periodic'?mt.next_due:mt.due_date);
+        lignes.push({texte:mt.name,detail:S.assets.find(a=>a.id===mt.asset_id)?.name||'',droite:j<0?(-j)+' j de retard':'dans '+j+' j'});
+      });
+  }
+  if(vueAutorisee('workorders')){
+    const n=getFilteredWOs().filter(w=>w.status==='open'&&!btDansEcheance(w,'proches')).length;
+    if(n)lignes.push({texte:n+(n>1?' bons de travaux prévus':' bon de travaux prévu')+' dans '+BT_HORIZON_JOURS+' jours ou plus',vue:'workorders:toutes'});
+  }
+  if(vueAutorisee('tools')){
+    const n=(S.loans||[]).filter(l=>!l.returned).length;
+    if(n)lignes.push({texte:n+(n>1?' outils prêtés':' outil prêté'),vue:'tools'});
+  }
+  return lignes;
+}
+
+function renderAccueil(){
+  const admin=isAdmin();
+  const choix=admin?(S.aujCompte||'tout'):'tout';
+  const lignes=aujourdhuiLignes().filter(l=>choix==='tout'||!l.compte||l.compte===choix);
+  const rang=l=>{
+    const etiquette=admin&&choix==='tout'&&l.compte?`<b>${l.compte==='savadur'?'SAVADUR':'Perso'}</b>${l.detail?' · ':''}`:'';
+    return `<div class="auj-ligne${l.urgent?' urgent':''}"><span class="auj-ico">${l.icone}</span>
+      <div class="fg"><div class="fgs">${escSig(l.titre)}</div>${etiquette||l.detail?`<div class="fgsub">${etiquette}${escSig(l.detail)}</div>`:''}</div>
+      <button type="button" class="btn btn-sm" ${l.attr}>${l.libelle}</button></div>`;
+  };
+  const bloc=(titre,liste,classe)=>liste.length?`<div class="sec ${classe||''}">${titre} (${liste.length})</div>${liste.map(rang).join('')}`:'';
+  const plusTard=aujourdhuiPlusTard();
+  const tuile=(vue,couleur,icone,libelle,action)=>`<div class="mobile-tile" data-vue="${vue}" style="background:${couleur}" onclick="${action}"><span>${icone}</span>${libelle}</div>`;
+  const jour=new Date().toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
+  return `<div class="auj">
+    <div class="auj-tete">
+      <img src="${marqueCompte().logo}" alt="">
+      <div class="fg"><div class="fgs">Bonjour ${escSig(S.currentUser?.name||'')} 👋</div><div class="fgsub">${jour.charAt(0).toUpperCase()+jour.slice(1)}</div></div>
+      ${admin?`<div class="auj-comptes">${[['tout','Tout'],['savadur','SAVADUR'],['perso','Perso']].map(([v,t])=>`<span class="pill ${choix===v?'active':''}" data-auj-compte="${v}">${t}</span>`).join('')}</div>`:''}
+    </div>
+    <div class="auj-cols">
+      <div class="auj-saisir">
+        <div class="auj-tuiles">
+          ${tuile('locatif','#1D9E75','💰','Saisie loyer',"S.view='locatif';S.locatifTab='loyers';render()")}
+          ${tuile('factures','#D35400','📸','Facture photo',"S.modal={type:'add-facture'};render()")}
+          ${tuile('vehicles','#C0392B','⛽','Plein',"S.modal={type:'add-vehicule-releve',quickPlein:true};render()")}
+          ${tuile('famille','#F39C12','🍼','Crèche',"S.view='famille';S.familleTab='creche';render()")}
+          ${tuile('famille','#E74C3C','🏫','École',"S.view='famille';S.familleTab='ecole';render()")}
+          ${tuile('workorders','#2C3E50','📋','Bons de travaux',"S.view='workorders';render()")}
+          ${tuile('compteurs','#185FA5','💧','Relevé compteur',"S.view='compteurs';render()")}
+          ${tuile('reservations','#9B59B6','🏠','Location meublée',"S.view='reservations';render()")}
+          ${tuile('locatif','#8E44AD','🔑','Baux & états des lieux','S.fieldMode=true;render()')}
+          ${tuile('tools','#7F8C8D','🔧','Prêt outil',"S.view='tools';render()")}
+        </div>
+      </div>
+      <div class="auj-listes">
+        ${bloc('Urgent',lignes.filter(l=>l.urgent),'auj-rouge')}
+        ${bloc('À faire',lignes.filter(l=>!l.urgent))}
+        ${lignes.length?'':'<div class="card" style="text-align:center;color:var(--text2);padding:22px">✅ Rien à faire pour l’instant.</div>'}
+        ${plusTard.length?`<details class="auj-plus-tard" ${S.aujPlusTard?'open':''}><summary>Plus tard (${plusTard.length})</summary>
+          ${plusTard.map(p=>`<div class="auj-ligne"><div class="fg"><div class="fgs">${escSig(p.texte)}</div>${p.detail?`<div class="fgsub">${escSig(p.detail)}</div>`:''}</div>${p.vue?`<button type="button" class="btn btn-sm" data-auj="${p.vue}">Voir</button>`:`<span class="badge bblue">${p.droite}</span>`}</div>`).join('')}
+        </details>`:''}
+      </div>
+    </div>
+  </div>`;
+}
+
+// cible : "vue" ou "vue:onglet"
+function aujAller(cible){
+  const[vue,onglet]=cible.split(':');
+  S.view=vue;S.selectedAsset=null;S.filter={cat:'all',search:''};
+  if(vue.startsWith('locatif'))S.locatifTab=onglet||'tenants';
+  if(vue.startsWith('factures')&&onglet)S.factTab=onglet;
+  if(vue==='chantiers')S.chantierTab=onglet||'liste';
+  if(vue==='workorders')S.woSearch={prop:'',zone:'',sub:'',asset:'',status:'open',echeance:onglet||'proches'};
+  render();
 }
 
 // Mode terrain : habillage alternatif de l'app sans barre laterale, pense
@@ -5794,6 +5888,95 @@ function favFileUrl(f){
   return `${SUPABASE_URL}/storage/v1/object/public/factures-a-valider/${p}`;
 }
 const favSaisieRapide=f=>(f.chemin_relatif||'').startsWith('saisie-rapide/');
+// Ni entreprise ni montant lus : presque jamais une facture (aucune gardee sur 59 en
+// 30 jours au 08/12/2026). Jamais les photos prises expres ni les pages decoupees.
+// Rien n'est rejete tout seul : le rejet efface le fichier dans l'heure.
+const favProbablementPas=f=>!favFichierLocataires(f)&&!f.entreprise&&!f.montant_ttc&&!(S.favGardees||[]).includes(f.id);
+// Tiroir replie en haut de « A valider » : un coup d'oeil aux vignettes, puis un clic.
+const FAV_TIROIR_MAX=60;
+function favTiroirHtml(liste){
+  if(!liste.length)return '';
+  const vus=liste.slice(0,FAV_TIROIR_MAX);
+  return `<div style="border:0.5px solid var(--border2);border-radius:var(--radius-lg);margin-bottom:12px;background:var(--bg2)">
+    <button type="button" id="btn-fav-tiroir" style="display:flex;width:100%;align-items:center;gap:8px;padding:10px 12px;border:none;background:none;cursor:pointer;font-size:13px;color:var(--text);text-align:left">
+      <span>${S.favTiroir?'▾':'▸'}</span><span style="flex:1">🗂 <b>Probablement pas une facture</b> <span style="color:var(--text2)">— ni entreprise ni montant trouvés</span></span><span class="badge bgray">${liste.length}</span>
+    </button>
+    ${S.favTiroir?`<div style="padding:0 12px 12px">
+      <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px">
+        ${vus.map(f=>{
+          const url=favFileUrl(f);
+          return `<div style="background:var(--bg);border:0.5px solid var(--border);border-radius:var(--radius);padding:8px;display:flex;flex-direction:column;gap:6px">
+            <a ${url?`href="${url}" target="_blank" rel="noopener" title="Ouvrir en grand"`:''} data-fav-vignette="${f.id}" style="display:flex;align-items:center;justify-content:center;height:150px;overflow:hidden;background:var(--bg2);border-radius:4px;font-size:11px;color:var(--text2);text-decoration:none">${url?'Aperçu…':'Fichier indisponible'}</a>
+            <div style="font-size:11px;word-break:break-word;flex:1">${escSig(f.fichier_nom||'—')}<div style="color:var(--text3)">reçu le ${dateLabel(f.created_at)}</div></div>
+            <button type="button" class="btn btn-sm" data-fav-garder="${f.id}">↩ C'est une facture</button>
+          </div>`;
+        }).join('')}
+      </div>
+      <div style="display:flex;justify-content:flex-end;align-items:center;gap:10px;margin-top:10px;flex-wrap:wrap">
+        <span style="font-size:11px;color:var(--text2)">Cliquez sur une vignette pour l'ouvrir en grand.</span>
+        <button type="button" class="btn btn-sm btn-d" id="btn-fav-vider">🗑 Rejeter ${vus.length>1?'ces '+vus.length+' fichiers':'ce fichier'}</button>
+      </div>
+    </div>`:''}
+  </div>`;
+}
+// Vignettes gardees en memoire : un nouveau rendu ne retelecharge rien.
+const favVignettes=new Map();
+async function favVignette(f){
+  if(favVignettes.has(f.id))return favVignettes.get(f.id);
+  const url=favFileUrl(f),chemin=(url||'').split('?')[0];
+  let src=null;
+  if(/\.(jpe?g|png|gif|webp)$/i.test(chemin))src=url;
+  else if(/\.pdf$/i.test(chemin)){
+    const rep=await fetch(url);
+    if(!rep.ok)throw new Error('fichier introuvable');
+    const pdfjs=await chargerPdfjs();
+    const ressources=PDFJS_BASE.replace(/build\/$/,'');
+    const doc=await pdfjs.getDocument({data:await rep.arrayBuffer(),cMapUrl:ressources+'cmaps/',cMapPacked:true,standardFontDataUrl:ressources+'standard_fonts/'}).promise;
+    const page=await doc.getPage(1);
+    const vue=page.getViewport({scale:260/page.getViewport({scale:1}).width});
+    const toile=document.createElement('canvas');toile.width=vue.width;toile.height=vue.height;
+    await page.render({canvasContext:toile.getContext('2d'),viewport:vue}).promise;
+    src=toile.toDataURL('image/jpeg',0.8);
+    doc.destroy();
+  }
+  favVignettes.set(f.id,src);
+  return src;
+}
+async function favDessinerVignettes(){
+  for(const el of [...document.querySelectorAll('[data-fav-vignette]')]){
+    if(!el.isConnected)return; // un autre rendu a pris le relais
+    const f=(S.facturesAValider||[]).find(x=>String(x.id)===el.dataset.favVignette);
+    if(!f||!favFileUrl(f))continue;
+    try{
+      const src=await favVignette(f);
+      if(src){const img=new Image();img.src=src;img.alt='';img.style.cssText='max-width:100%;max-height:100%';el.replaceChildren(img);}
+      else el.textContent='Pas d’aperçu — cliquez pour ouvrir';
+    }catch(e){el.textContent='Aperçu indisponible — cliquez pour ouvrir';}
+  }
+}
+function lierFavTiroir(){
+  const bascule=document.getElementById('btn-fav-tiroir');
+  if(!bascule)return;
+  bascule.onclick=()=>{S.favTiroir=!S.favTiroir;render();};
+  document.querySelectorAll('[data-fav-garder]').forEach(el=>el.onclick=()=>{
+    S.favGardees=[...(S.favGardees||[]),(S.facturesAValider||[]).find(x=>String(x.id)===el.dataset.favGarder)?.id];
+    render();
+  });
+  const vider=document.getElementById('btn-fav-vider');
+  if(vider)vider.onclick=async()=>{
+    // exactement les vignettes a l'ecran, ni plus ni moins
+    const ids=[...document.querySelectorAll('[data-fav-vignette]')].map(el=>el.dataset.favVignette);
+    if(!ids.length)return;
+    if(!confirm(`Rejeter ${ids.length>1?'ces '+ids.length+' fichiers':'ce fichier'} ?\n\nIls seront effacés de la GMAO dans l'heure, sans retour possible.`))return;
+    vider.disabled=true;
+    const{error}=await sb.from('factures_a_valider').update({statut:'rejete',traite_at:new Date().toISOString()}).in('id',ids);
+    if(error){alert('Erreur : '+error.message);vider.disabled=false;return;}
+    S.facturesAValider=(S.facturesAValider||[]).filter(x=>!ids.includes(String(x.id)));
+    S.favTiroir=false;
+    render();
+  };
+  favDessinerVignettes();
+}
 // Fichier range dans documents-locataires (saisie rapide ou morceau decoupe) :
 // a la validation il va dans drive_url pour que la copie NAS le classe.
 const favFichierLocataires=f=>favSaisieRapide(f)||(f.chemin_relatif||'').startsWith('decoupe/');
@@ -6218,7 +6401,9 @@ function renderFactures(){
       return 'savadur';
     };
     const compteOptsFor=(sel)=>`<option value="savadur" ${sel==='savadur'?'selected':''}>🏢 SAVADUR</option><option value="perso" ${sel==='perso'?'selected':''}>🏠 Perso</option>`;
-    const pending=(S.facturesAValider||[]).filter(f=>f.statut==='en_attente').sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+    const recus=(S.facturesAValider||[]).filter(f=>f.statut==='en_attente').sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
+    const ecartes=recus.filter(favProbablementPas);
+    const pending=recus.filter(f=>!favProbablementPas(f));
     // Le DOM devient tres lourd (plusieurs selects par ligne) au-dela de
     // quelques centaines de lignes affichees d'un coup - on n'en rend qu'une
     // partie par defaut, avec un bouton pour en charger davantage, plutot que
@@ -6228,7 +6413,8 @@ function renderFactures(){
     return `${tabBar}
     <div class="card">
       <div class="sec" style="margin-bottom:8px">📥 Factures détectées automatiquement ou saisies en mode rapide, en attente de validation</div>
-      ${pending.length===0?'<div style="text-align:center;padding:20px;color:var(--text2)">Rien à valider — tout est à jour.</div>':''}
+      ${favTiroirHtml(ecartes)}
+      ${pending.length===0?`<div style="text-align:center;padding:20px;color:var(--text2)">${ecartes.length?'Aucune facture à valider.':'Rien à valider — tout est à jour.'}</div>`:''}
       ${pending.length>0?`<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap">
         <button class="btn btn-sm btn-d" id="btn-fav-reject-selected">🚫 Rejeter la sélection</button>
         <span id="fav-selected-count" style="font-size:12px;color:var(--text2)"></span>
@@ -14042,6 +14228,9 @@ function bindAll(){
   const btnExportRng=document.getElementById('btn-export-rng');
   if(btnExportRng)btnExportRng.onclick=exportRangementsExcel;
   document.querySelectorAll('[data-nav]').forEach(el=>el.onclick=()=>{S.view=el.dataset.nav;S.selectedAsset=null;S.filter={cat:'all',search:''};if(!['topology','bien_savadur','bien_perso'].includes(el.dataset.nav)){S.topoState.zoneId=null;S.topoState.subZoneId=null;S.topoState.tradeId=null;}if(el.dataset.nav==='factures_savadur')S.factTab='savadur';if(el.dataset.nav==='factures_perso')S.factTab='perso';if(el.dataset.nav==='finances_savadur')S.finFactCpte='savadur';if(el.dataset.nav==='finances_perso')S.finFactCpte='perso';render();});
+  document.querySelectorAll('[data-auj]').forEach(el=>el.onclick=()=>aujAller(el.dataset.auj));
+  document.querySelectorAll('[data-auj-compte]').forEach(el=>el.onclick=()=>{S.aujCompte=el.dataset.aujCompte;render();});
+  document.querySelectorAll('.auj-plus-tard').forEach(el=>el.ontoggle=()=>{S.aujPlusTard=el.open;});
   if(q('btn-logout'))q('btn-logout').onclick=async()=>{await salaireCodeOublier();await GMAOSession.deconnecter();location.reload();};
   if(q('btn-back'))q('btn-back').onclick=()=>{S.view=S.assetDetailFrom||'topology';S.selectedAsset=null;render();};
   if(q('btn-add-tool'))q('btn-add-tool').onclick=()=>{S.modal={type:'add-tool'};render();};
@@ -15082,6 +15271,7 @@ function bindAll(){
     S.facturesAValider=(S.facturesAValider||[]).filter(x=>x.id!==id);
     render();
   });
+  lierFavTiroir();
   const favSelectAll=document.getElementById('fav-select-all');
   const favCountEl=document.getElementById('fav-selected-count');
   const updateFavCount=()=>{
