@@ -2,25 +2,22 @@
 Synchronise les BT issus d'une gamme (work_orders.gamme_id renseigne) vers
 Google Calendar.
 
-Regle : un BT de gamme qui arrive a echeance genere un rappel sur l'agenda de
-Pauline et d'Antoine (REMINDER_EMAILS) a 09h30 (notification telephone a
-l'heure de l'evenement), le JOUR de l'echeance uniquement ; s'il n'est pas
-termine ("valide") dans GMAO Pro, le rappel reapparait le lendemain, etc. (un BT
-en retard est affiche aujourd'hui seulement, pas sur tous les jours passes).
-Depuis le 06/12/2026 : UN SEUL evenement ponctuel par BT et par agenda, deplace
-a chaque passage sur max(echeance, aujourd'hui) - l'ancien evenement quotidien
-recurrent remplissait l'agenda de rappels sur tous les jours passes et a venir.
+Regle (08/12/2026) : un BT de gamme genere UN rappel a 09h30 sur l'agenda de
+Pauline et d'Antoine (REMINDER_EMAILS), le premier jour seulement (son echeance,
+ou le jour de sa creation s'il est ne apres). L'evenement n'est PAS reporte les
+jours suivants : c'est la tache Google Tasks qui est reportee tant que le BT
+n'est pas valide.
 
 Pour chaque BT ouvert issu d'une gamme :
-- un evenement ponctuel (09h30, le jour de l'echeance, ou aujourd'hui si le BT
-  est en retard) est cree / deplace dans l'agenda Google dedie de chaque
-  destinataire ("GMAO - <nom>", partage automatiquement a la premiere creation) ;
+- un evenement ponctuel dans l'agenda Google dedie de chaque destinataire
+  ("GMAO - <nom>", partage automatiquement a la premiere creation) ; il ne bouge
+  que si l'echeance du BT change ;
 - en plus, une tache Google Tasks (liste "GMAO Pro" de chacun, voir gamme_tasks.py) : la cocher valide le BT
   (work_orders.agenda_valide_at, puis GMAO Pro termine le BT a son ouverture) ;
 - aucun email : le rappel passe uniquement par la notification de l'appli
   Google Agenda du telephone (popup a l'heure de l'evenement) ;
-- quand le BT passe a 'done', la serie d'evenements est supprimee de tous les
-  agendas (au prochain passage horaire).
+- quand le BT passe a 'done', l'evenement est supprime de tous les agendas
+  (au prochain passage horaire).
 
 Les rappels d'echeances qui demandent un rendez-vous (CT vehicule, renouvellement
 de papiers...) sont geres par rappels_rdv.py.
@@ -150,19 +147,17 @@ def wo_event_body(wo, asset_name, is_new):
     if original_due:
         description_lines.append(f"Échéance d'origine : {original_due}")
     description_lines.append("Généré depuis une gamme d'entretien GMAO Pro.")
-    # Evenement ponctuel a 09h30 le jour de l'echeance ; BT en retard = aujourd'hui (l'evenement est deplace
-    # chaque jour par upsert_event). Supprime par le nettoyage de main() quand le BT est termine.
-    today = datetime.now().date()
-    due = (wo.get("due_date") or wo.get("date") or today.isoformat())[:10]
-    due_date = datetime.strptime(due, "%Y-%m-%d").date()
-    day = max(due_date, today)
-    retard = (today - due_date).days
-    summary = f"🔧 BT à valider : {wo['title']}" + (f" (échéance {due_date.strftime('%d/%m')})" if retard > 0 else "")
+    # Premier jour du BT : son echeance, ou sa creation s'il est ne apres. Ce jour ne depend pas
+    # d'aujourd'hui : l'evenement reste en place, seule la tache Google Tasks est reportee.
+    created = (wo.get("created_at") or datetime.now().date().isoformat())[:10]
+    due_date = datetime.strptime((original_due or created)[:10], "%Y-%m-%d").date()
+    day = max(due_date, datetime.strptime(created, "%Y-%m-%d").date())
+    summary = f"🔧 BT à valider : {wo['title']}" + (f" (échéance {due_date.strftime('%d/%m')})" if day > due_date else "")
     start_time = datetime(day.year, day.month, day.day, REMINDER_HOUR, REMINDER_MIN)
     end_time = start_time + timedelta(minutes=15)
     return {
         "summary": summary,
-        "description": "\n".join(l for l in description_lines if l) + "\nRappel le jour de l'échéance, puis chaque jour tant que le BT n'est pas validé dans GMAO Pro.",
+        "description": "\n".join(l for l in description_lines if l) + "\nRappel du premier jour seulement ; la tâche de la liste GMAO Pro est reportée tant que le BT n'est pas validé.",
         "start": {"dateTime": start_time.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": "Europe/Paris"},
         "end": {"dateTime": end_time.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": "Europe/Paris"},
         "reminders": {"useDefault": False, "overrides": [{"method": "popup", "minutes": 0}]},

@@ -795,6 +795,18 @@ function openSigPopupFor(cardEl){
   };
 }
 function daysUntil(d){if(!d)return null;return Math.ceil((new Date(d)-new Date())/86400000);}
+// Un BT ouvert prevu dans 10 jours ou plus n'encombre pas les listes (demande du 08/12/2026).
+// Echeance = date limite si elle est renseignee, sinon date du BT.
+const BT_HORIZON_JOURS=10;
+function echeanceBt(w){return String(w.due_date||w.date||'').slice(0,10);}
+function jourDans(n){const d=new Date();d.setDate(d.getDate()+n);return d.toLocaleDateString('sv-SE');}
+// filtre : 'proches' (retard + moins de 10 jours, par defaut), 'retard', 'mois' (30 jours), 'toutes'
+function btDansEcheance(w,filtre){
+  const e=echeanceBt(w);
+  if(w.status==='done'||filtre==='toutes'||!e)return true;
+  if(filtre==='retard')return e<jourDans(0);
+  return e<jourDans(filtre==='mois'?31:BT_HORIZON_JOURS);
+}
 // Duree de validite reglementaire de chaque diagnostic (mois) - null = pas de
 // limite de validite dans le temps (amiante/bruit/mesurage restent valables
 // tant qu'aucune renovation ne les remet en cause). ERP = 6 mois seulement,
@@ -2885,7 +2897,7 @@ function applyUserDuplicate(sourceUserId){
 
 function navItems(){
   const loanedN = S.loans.filter(l=>!l.returned).length;
-  const openWO = getFilteredWOs().filter(w=>w.status==='open').length;
+  const openWO = getFilteredWOs().filter(w=>w.status==='open'&&btDansEcheance(w,'proches')).length;
   // Urgents "Immobilier" repartis Savadur/Perso pour les badges des 2
   // groupes ci-dessous (meme mecanique que getDubailAssetIds, deja utilisee
   // pour filtrer BT/factures/locataires par bien Dubail).
@@ -3060,7 +3072,9 @@ function renderDashboard(){
   const assets = getFilteredAssets();
   const wos = getFilteredWOs();
   const loanedN = S.loans.filter(l=>!l.returned).length;
-  const openWO = wos.filter(w=>w.status==='open').length;
+  const ouvertsTous = wos.filter(w=>w.status==='open');
+  const openWO = ouvertsTous.filter(w=>btDansEcheance(w,'proches')).length;
+  const plusTard = ouvertsTous.length-openWO;
   const dubailAssetIdSet=isDubailProfile()?getDubailAssetIds():null;
   const upcoming = S.maintenanceTemplates.filter(mt=>{
     if(dubailAssetIdSet&&mt.asset_id&&!dubailAssetIdSet.has(mt.asset_id))return false;
@@ -3082,12 +3096,12 @@ function renderDashboard(){
     }
     return {icon:'—',label:'Sans bien / véhicule',detail:''};
   };
-  const openWOs=getFilteredWOs().filter(w=>w.status==='open').map(w=>({w,g:woLabel(w)}))
-    .sort((a,b)=>a.g.label.localeCompare(b.g.label)||new Date(a.w.date)-new Date(b.w.date));
+  const openWOs=ouvertsTous.filter(w=>btDansEcheance(w,'proches')).map(w=>({w,g:woLabel(w)}))
+    .sort((a,b)=>a.g.label.localeCompare(b.g.label)||echeanceBt(a.w).localeCompare(echeanceBt(b.w)));
 
   return `<div class="g3" style="margin-bottom:16px">
     <div class="stat"><div class="stat-l">Équipements</div><div class="stat-v">${assets.length}</div></div>
-    <div class="stat"><div class="stat-l">Bons ouverts</div><div class="stat-v" style="color:var(--amber)">${openWO}</div></div>
+    <div class="stat"><div class="stat-l">Bons à faire</div><div class="stat-v" style="color:var(--amber)">${openWO}</div></div>
     <div class="stat"><div class="stat-l">Outils prêtés</div><div class="stat-v">${loanedN}</div></div>
   </div>
   <div class="card" style="margin-bottom:12px">
@@ -3102,19 +3116,20 @@ function renderDashboard(){
     ${upcoming.length===0?'<div style="font-size:12px;color:var(--text2)">Aucune échéance proche.</div>':''}
   </div>
   <div class="card">
-    <div class="sec">Bons de travaux ouverts (${openWOs.length}) — triés par bien / véhicule</div>
+    <div class="sec">Bons de travaux à faire (${openWOs.length}) — triés par bien / véhicule</div>
     ${openWOs.length>0?`<div style="overflow-x:auto"><table>
-      <thead><tr><th>Bien / Véhicule</th><th>Bon de travaux</th><th>Catégorie</th><th>Date</th><th></th></tr></thead>
+      <thead><tr><th>Bien / Véhicule</th><th>Bon de travaux</th><th>Catégorie</th><th>Échéance</th><th></th></tr></thead>
       <tbody>
       ${openWOs.map(({w,g})=>`<tr>
         <td style="font-size:12px;white-space:nowrap">${g.icon} ${g.label}${g.detail?`<div style="font-size:10px;color:var(--text2)">${g.detail}</div>`:''}</td>
         <td style="font-size:13px;font-weight:500">${w.title}</td>
         <td><span class="badge ${w.category==='Urgence'?'bred':'bamber'}" style="font-size:10px">${w.category||'—'}</span></td>
-        <td style="font-size:12px;white-space:nowrap">${dateLabel(w.date)}</td>
+        <td style="font-size:12px;white-space:nowrap;${echeanceBt(w)&&echeanceBt(w)<jourDans(0)?'color:var(--red);font-weight:600':''}">${dateLabel(echeanceBt(w))}</td>
         <td><button class="btn btn-sm" data-view-wo="${w.id}">👁</button></td>
       </tr>`).join('')}
       </tbody>
-    </table></div>`:'<div style="font-size:12px;color:var(--text2)">Aucun bon ouvert.</div>'}
+    </table></div>`:'<div style="font-size:12px;color:var(--text2)">Aucun bon à faire.</div>'}
+    ${plusTard?`<div style="font-size:11px;color:var(--text3);margin-top:8px">+ ${plusTard} prévu${plusTard>1?'s':''} dans ${BT_HORIZON_JOURS} jours ou plus</div>`:''}
   </div>`;
 }
 
@@ -3285,10 +3300,11 @@ function renderWorkOrders(){
   const assets = accessAssets(S.currentUser);
   if(!S.woSearch) S.woSearch={prop:'',zone:'',sub:'',asset:'',status:'open'};
   const sf = S.woSearch;
+  const echeance = sf.echeance||'proches';
 
   const wos = getFilteredWOs().filter(w=>isAdmin()||!w.asset_id||assets.map(a=>a.id).includes(w.asset_id)||isDubailProfile());
 
-  const filtered = wos.filter(w=>{
+  const criteres = wos.filter(w=>{
     if(sf.status==='open'&&w.status!=='open') return false;
     if(sf.status==='done'&&w.status!=='done') return false;
     if(sf.prop&&(!w.topo_ref||w.topo_ref.propId!==sf.prop)) return false;
@@ -3297,7 +3313,9 @@ function renderWorkOrders(){
     if(sf.asset&&w.asset_id!==sf.asset) return false;
     if(S.filter.cat&&S.filter.cat!=='all'&&!['open','done'].includes(S.filter.cat)&&w.category!==S.filter.cat) return false;
     return true;
-  }).sort((a,b)=>new Date(b.date)-new Date(a.date));
+  });
+  const filtered = criteres.filter(w=>btDansEcheance(w,echeance)).sort((a,b)=>new Date(b.date)-new Date(a.date));
+  const masques = criteres.length-filtered.length;
 
   const selProp = sf.prop ? S.topology.properties.find(p=>p.id===sf.prop) : null;
   const selZone = sf.zone && selProp ? selProp.zones?.find(z=>z.id===sf.zone) : null;
@@ -3341,12 +3359,19 @@ function renderWorkOrders(){
           <option value="done" ${sf.status==='done'?'selected':''}>Terminés</option>
         </select>
       </div>
+      ${sf.status!=='done'?`<div>
+        <div style="font-size:11px;color:var(--text2);margin-bottom:3px">Échéance des BT ouverts</div>
+        <select id="wo-filter-echeance" style="width:100%;padding:6px 8px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px">
+          ${[['proches','En retard ou sous '+BT_HORIZON_JOURS+' jours'],['retard','En retard seulement'],['mois','Sous 30 jours'],['toutes','Toutes']].map(([v,l])=>`<option value="${v}" ${echeance===v?'selected':''}>${l}</option>`).join('')}
+        </select>
+      </div>`:''}
     </div>
     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
       ${['Réparation','Urgence','Amélioration','Autre'].map(c=>`<span class="pill ${S.filter.cat===c?'active':''}" data-fcat="${c}">${c}</span>`).join('')}
-      ${sf.prop||sf.zone||sf.sub||sf.asset||sf.status!=='open'?`<button id="wo-reset-filters" class="btn btn-sm" style="margin-left:auto">✕ Réinitialiser</button>`:''}
+      ${sf.prop||sf.zone||sf.sub||sf.asset||sf.status!=='open'||echeance!=='proches'?`<button id="wo-reset-filters" class="btn btn-sm" style="margin-left:auto">✕ Réinitialiser</button>`:''}
       <span style="font-size:12px;color:var(--text2);margin-left:auto">${filtered.length} résultat(s)</span>
     </div>
+    ${masques?`<div style="font-size:12px;color:var(--text2);margin-top:8px">${masques} BT ouvert${masques>1?'s':''} hors de ce filtre d'échéance — <span id="wo-voir-toutes" style="color:var(--blue);cursor:pointer;text-decoration:underline">tout afficher</span></div>`:''}
   </div>
   ${filtered.map(w=>{
     const woDocs = w.docs||[];
@@ -3359,7 +3384,7 @@ function renderWorkOrders(){
           <div style="font-size:14px;font-weight:600;color:var(--text)">${w.title}</div>
           ${w.chantier_id?(()=>{const ch=S.chantiers.find(c=>c.id===w.chantier_id);return ch?`<div style="font-size:11px;color:var(--text2);margin-top:1px">🏗️ ${ch.nom}</div>`:'';})():''}
           ${locationLabel?`<div style="font-size:11px;color:var(--blue);margin-top:1px">📍 ${locationLabel}</div>`:''}
-          <div style="font-size:11px;color:var(--text2)">${asset?`🔧 ${asset.name} · `:''}${dateLabel(w.date)}</div>
+          <div style="font-size:11px;color:var(--text2)">${asset?`🔧 ${asset.name} · `:''}${dateLabel(w.date)}${w.due_date&&w.due_date!==w.date?` · échéance ${dateLabel(w.due_date)}`:''}</div>
         </div>
         <div style="display:flex;gap:6px"><span class="badge ${w.category==='Urgence'?'bred':w.category==='Réparation'?'bamber':'bblue'}">${w.category||''}</span><span class="badge ${w.status==='done'?'bgreen':'bamber'}">${w.status==='done'?'Terminé':'Ouvert'}</span></div>
       </div>
@@ -4700,7 +4725,7 @@ function renderMobileHome(){
   const dateStr=now.toLocaleDateString("fr-FR",{weekday:"long",day:"numeric",month:"long"});
   const timeStr=now.toLocaleTimeString("fr-FR",{hour:"2-digit",minute:"2-digit"});
   // Quick stats
-  const openWO=(S.workOrders||S.work_orders||[]).filter(w=>w.status==="open").length;
+  const openWO=(S.workOrders||S.work_orders||[]).filter(w=>w.status==="open"&&btDansEcheance(w,'proches')).length;
   const loanedN=(S.loans||[]).filter(l=>!l.returned).length;
   return '<div style="padding:16px;max-width:480px;margin:0 auto">'
     // Header
@@ -4715,7 +4740,7 @@ function renderMobileHome(){
     +'</div>'
     // Alerts
     +(openWO||(loanedN&&vueAutorisee('tools'))?'<div style="background:#FFF3CD;border-radius:12px;padding:12px;margin-bottom:16px;font-size:12px">'
-      +(openWO?'<div>📋 '+openWO+' bon'+(openWO>1?"s":"")+" de travaux ouvert"+(openWO>1?"s":"")+'</div>':'')
+      +(openWO?'<div>📋 '+openWO+' bon'+(openWO>1?"s":"")+" de travaux à faire"+'</div>':'')
       +(loanedN&&vueAutorisee('tools')?'<div>🔧 '+loanedN+' outil'+(loanedN>1?"s":"")+" en prêt</div>":'')
     +'</div>':'')
     // Tiles grid
@@ -15527,6 +15552,10 @@ function bindAll(){
   if(wfs)wfs.onchange=()=>{S.woSearch.sub=wfs.value;render();};
   if(wfa)wfa.onchange=()=>{S.woSearch.asset=wfa.value;render();};
   if(wfst)wfst.onchange=()=>{S.woSearch.status=wfst.value;render();};
+  const wfe=document.getElementById('wo-filter-echeance');
+  if(wfe)wfe.onchange=()=>{S.woSearch.echeance=wfe.value;render();};
+  const wfv=document.getElementById('wo-voir-toutes');
+  if(wfv)wfv.onclick=()=>{S.woSearch.echeance='toutes';render();};
   if(wfr)wfr.onclick=()=>{S.woSearch={prop:'',zone:'',sub:'',asset:'',status:'open'};S.filter.cat='all';render();};
 
   // Checklist toggle
