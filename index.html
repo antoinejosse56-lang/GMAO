@@ -15968,8 +15968,18 @@ function bindAll(){
   if(q('mc'))q('mc').onclick=closeModal;
   if(q('mc2'))q('mc2').onclick=closeModal;
   if(q('ms'))q('ms').onclick=async()=>{
+    // Un seul enregistrement a la fois : un second appui pendant l'envoi d'une quittance
+    // creait une deuxieme ligne (doublon de loyer du 08/12/2026).
+    if(S.enregistrementEnCours)return;
+    S.enregistrementEnCours=true;
+    const bouton=q('ms'),texte=bouton.textContent;
+    bouton.disabled=true;bouton.textContent='⏳ Enregistrement…';
     try{await saveModal();}
     catch(e){console.error('saveModal error:',e);alert('Erreur sauvegarde : '+e.message);}
+    finally{
+      S.enregistrementEnCours=false;
+      if(bouton.isConnected){bouton.disabled=false;bouton.textContent=texte;}
+    }
   };
 
   // ============================================================
