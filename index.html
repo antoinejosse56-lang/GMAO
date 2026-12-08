@@ -72,6 +72,46 @@ html,body{color-scheme:light!important;background:#fff!important;color:#1a1a1a!i
 }
 .topbar{height:50px;background:var(--bg);border-bottom:0.5px solid var(--border);display:flex;align-items:center;padding:0 18px;gap:10px;flex-shrink:0}
 .topbar h1{font-size:15px;font-weight:500;flex:1}
+.menu-entree{padding:11px 14px;font-size:14px;gap:10px}
+.sr{max-width:520px;margin:0 auto;display:flex;flex-direction:column;gap:10px;padding-bottom:70px}
+.sr-pilles{display:flex;gap:6px;flex-wrap:wrap}.sr-pilles .pill{padding:9px 6px;font-size:13px;flex:1;justify-content:center;white-space:nowrap}
+.sr-champ{display:flex;flex-direction:column;gap:3px;min-width:0}.sr-champ label{font-size:12px;color:var(--text2)}
+.sr input:not([type=checkbox]),.sr select{width:100%;box-sizing:border-box;font-size:16px;padding:10px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text)}
+.sr-2{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px}
+.sr-info,.sr-reste{background:var(--bg2);border-radius:var(--radius);padding:10px 12px;font-size:13px;line-height:1.6}
+.sr-reste:empty{display:none}.sr-reste.manque{color:var(--amber);font-weight:700}
+.sr-note{font-size:12px;color:var(--text2)}.sr-alerte{color:var(--red);font-weight:600}
+.sr-coche{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 12px;border:0.5px solid var(--border2);border-radius:var(--radius);font-size:14px;cursor:pointer}
+.sr-coche input{width:22px;height:22px;flex:none}
+.sr-ok{padding:14px;font-size:16px;justify-content:center}
+.sr-fait{background:#E1F5EE;color:#0F6E56;border-radius:var(--radius);padding:10px 12px;font-weight:700;font-size:13px}
+.sr-lien{background:none;border:0;color:var(--blue);font-size:13px;padding:10px;cursor:pointer}
+.sr-resa{border:0.5px solid var(--border2);border-radius:var(--radius);overflow:hidden}.sr-resa.on{border-color:var(--blue)}
+.sr-resa>button{display:block;width:100%;text-align:left;background:none;border:0;padding:10px 12px;font-size:13px;color:var(--text);cursor:pointer}
+.sr-resa>button span{display:block;font-size:12px;color:var(--text2)}
+.sr-detail{display:flex;flex-direction:column;gap:10px;padding:10px 12px;border-top:0.5px solid var(--border2)}
+.sr-details summary{cursor:pointer;font-size:13px;padding:6px 0}.sr-details>*+*{margin-top:8px}
+.sr-jour{display:flex;align-items:center;gap:8px}.sr-jour label{flex:1;display:flex;flex-direction:column;gap:4px;text-align:center}
+.sous-menu{position:relative;display:flex;gap:6px;align-items:center;padding:8px 14px;border-bottom:0.5px solid var(--border);overflow-x:auto;flex-shrink:0;scrollbar-width:none}
+.sous-page{border:0.5px solid var(--border2);background:var(--bg);color:var(--text2);border-radius:20px;padding:6px 13px;font-size:13px;cursor:pointer;white-space:nowrap;flex-shrink:0}
+.sous-page.on{background:var(--text);color:#fff;border-color:var(--text)}
+.societe{display:flex;border:0.5px solid var(--green);border-radius:20px;overflow:hidden;flex-shrink:0;margin-right:6px}
+.societe button{border:0;background:var(--bg);color:var(--green-text);padding:6px 12px;font-size:12px;font-weight:600;cursor:pointer}
+.societe button.on{background:var(--green);color:#fff}
+.btn-chercher{flex-shrink:0}
+@media(max-width:768px){.btn-chercher span{display:none}}
+#rech{position:fixed;inset:0;z-index:500;background:rgba(0,0,0,.35);display:flex;justify-content:center;align-items:flex-start;padding:8vh 10px 10px}
+.rech-boite{background:var(--bg);border-radius:var(--radius-lg);width:560px;max-width:100%;max-height:82vh;display:flex;flex-direction:column;overflow:hidden}
+.rech-tete{display:flex;gap:8px;padding:10px;border-bottom:0.5px solid var(--border)}
+.rech-tete input{flex:1;min-width:0;padding:10px 12px;border:0.5px solid var(--border2);border-radius:var(--radius);font-size:16px;background:var(--bg);color:var(--text)}
+#rech-liste{overflow-y:auto;padding:4px 10px 10px}
+.rech-groupe{font-size:10px;font-weight:600;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;padding:10px 2px 3px}
+.rech-ligne{display:flex;gap:6px;align-items:center;border-bottom:0.5px solid var(--border)}
+.rech-cible{flex:1;min-width:0;display:flex;flex-direction:column;text-align:left;background:none;border:0;padding:8px 2px;cursor:pointer;text-decoration:none;color:var(--text);font-family:inherit}
+.rech-titre{font-size:13px;font-weight:500;overflow-wrap:anywhere}
+.rech-sous{font-size:11px;color:var(--text2);overflow-wrap:anywhere}
+.rech-vide{padding:20px 4px;font-size:13px;color:var(--text2)}
+@media(max-width:768px){#rech{padding-top:8px}.rech-boite{max-height:92vh}}
 .btn{padding:6px 12px;border-radius:var(--radius);border:0.5px solid var(--border2);background:var(--bg);color:var(--text);font-size:12px;cursor:pointer;transition:background .1s;white-space:nowrap}
 .btn:hover{background:var(--bg2)}
 .btn-p{background:var(--green);border-color:var(--green);color:#fff}.btn-p:hover{background:var(--green-text)}
@@ -1039,6 +1079,7 @@ function signaturesHtml(t){
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;flex-wrap:wrap">
       <div class="sec" style="margin:0">✍️ Signature à distance</div>
       <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button type="button" class="btn btn-sm" data-travaux-reserves="${t.id}">🔧 Créer des travaux</button>
         <button type="button" class="btn btn-sm" data-constats-demande="${t.id}">📷 Demander les défauts au locataire</button>
         ${aUnEdl?`<button type="button" class="btn btn-sm" data-complement-edl="${t.id}">➕ Complément d'état des lieux</button>`:''}
         ${edlPdfASigner(t)?`<button type="button" class="btn btn-sm" data-edl-pdf="${t.id}">🏠 Faire signer l'état des lieux (PDF)</button>`:''}
@@ -1572,6 +1613,274 @@ async function terminerSignature(s){
   return r.copie===false?'Exemplaire signé rangé, mais un mail n’est pas parti : voyez votre boîte mail.':'✓ Exemplaire signé rangé et envoyé';
 }
 
+// ---------------------------------------------------------------------------
+// Travaux : demande de devis et de disponibilites a un artisan, et reserves
+// (etat des lieux, defauts signales) transformees en bons de travaux.
+// ---------------------------------------------------------------------------
+const estPhotoBt=d=>!!d?.url&&d.url.includes('/storage/v1/object/')&&(d.type==='photo'||/\.(jpe?g|png|webp|heic)(\?|$)/i.test(d.url));
+const logementDeBt=w=>[w?.topo_ref?.propName,w?.topo_ref?.zoneName].filter(Boolean).join(' - ');
+function lieuDeBt(w){
+  if(w?.topo_ref?.propName){const{adresse,etage}=adresseLogement(logementDeBt(w));return adresse+(etage?', '+etage:'');}
+  return S.assets.find(a=>a.id===w?.asset_id)?.name||'';
+}
+const btChoisis=m=>m.woIds.map(id=>S.workOrders.find(w=>w.id===id)).filter(Boolean);
+const photosDevis=m=>btChoisis(m).flatMap(w=>(w.docs||[]).filter(estPhotoBt).map(d=>({url:d.url,bt:w.title})));
+function texteDevis(m){
+  const bts=btChoisis(m);
+  const zones=new Set(bts.map(w=>w.topo_ref?.zoneName||''));
+  const liste=bts.map(w=>{
+    const desc=(w.description||'').trim();
+    const zone=zones.size>1&&w.topo_ref?.zoneName?w.topo_ref.zoneName+' — ':'';
+    // titre coupe (« … ») : la description contient le texte entier
+    if(desc&&/…$/.test(w.title))return '- '+zone+desc;
+    return '- '+zone+w.title+(desc&&desc!==w.title?' : '+desc:'');
+  }).join('\n');
+  const lieu=zones.size>1?adresseLogement(logementDeBt(bts[0])).adresse:lieuDeBt(bts[0]);
+  const photos=photosDevis(m).some(p=>!m.exclues.includes(p.url));
+  if(m.tu)return 'Salut,\n\nTu peux me faire un devis pour ces travaux ?'+(lieu?'\nAdresse : '+lieu:'')+'\n\n'+liste
+    +'\n\nEt me dire quand tu serais disponible pour les faire ?'+(photos?'\nJe t’ai mis les photos en pièces jointes.':'')+'\n\nMerci,\nAntoine';
+  const exp=expediteurSignature(logementDeBt(bts[0]));
+  return 'Bonjour,\n\nPouvez-vous nous établir un devis pour les travaux suivants ?'+(lieu?'\nAdresse : '+lieu:'')+'\n\n'+liste
+    +'\n\nMerci de nous indiquer aussi vos disponibilités pour les réaliser.'+(photos?'\nLes photos sont jointes à ce message.':'')
+    +'\n\nCordialement,\n'+(exp.name==='J&A SAVADUR'?'Antoine JOSSE — J&A SAVADUR':'Antoine JOSSE')+'\n06 30 37 06 88';
+}
+const objetDevis=m=>'Demande de devis — '+(lieuDeBt(btChoisis(m)[0])||btChoisis(m)[0]?.title||'travaux');
+function ouvrirDemandeDevis(ids){
+  S.modal={type:'devis-artisan',woIds:ids,baseId:ids[0],artisanId:'',nom:'',mail:'',metier:'',tu:false,message:null,exclues:[]};
+  render();
+}
+function vignettesDevisHtml(m){
+  const photos=photosDevis(m);
+  if(!photos.length)return '<div style="font-size:12px;color:var(--text2)">Aucune photo sur ces travaux.</div>';
+  return '<div style="display:flex;flex-wrap:wrap;gap:6px">'+photos.map(p=>`<label style="position:relative;margin:0;cursor:pointer" title="${escSig(p.bt)}">
+    <img src="${p.url}" alt="" style="width:72px;height:72px;object-fit:cover;border-radius:6px;opacity:${m.exclues.includes(p.url)?'.35':'1'}">
+    <input type="checkbox" data-dv-photo="${escSig(p.url)}" ${m.exclues.includes(p.url)?'':'checked'} style="position:absolute;top:3px;left:3px;width:18px;height:18px">
+  </label>`).join('')+'</div>';
+}
+function devisArtisanHtml(m){
+  const base=S.workOrders.find(w=>w.id===m.baseId);
+  if(!base)return '<div class="alert-r">Bon de travaux introuvable.</div>';
+  const memeLieu=w=>base.topo_ref?.propId?w.topo_ref?.propId===base.topo_ref.propId:!!base.asset_id&&w.asset_id===base.asset_id;
+  const proposes=[...S.workOrders.filter(w=>m.woIds.includes(w.id)),...btVisibles().filter(w=>!m.woIds.includes(w.id)&&w.status!=='done'&&memeLieu(w))];
+  const parMetier={};
+  [...(S.fournisseurs||[])].sort((a,b)=>String(a.nom).localeCompare(String(b.nom),'fr')).forEach(f=>(parMetier[f.corps_metier||'Autres']=parMetier[f.corps_metier||'Autres']||[]).push(f));
+  const demandes=(base.journal||[]).filter(e=>e.demande);
+  const champ='width:100%;padding:8px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:13px';
+  return `${demandes.length?`<div style="font-size:12px;background:var(--bg2);border-radius:var(--radius);padding:8px 10px;margin-bottom:10px">Déjà demandé à : ${demandes.map(e=>escSig(e.demande.artisan)+' (le '+dateLabel(e.demande.le)+')').join(', ')}</div>`:''}
+  <div class="form-group"><label>Artisan</label><select id="dv-artisan">
+    <option value="">— Choisir —</option><option value="nouveau" ${m.artisanId==='nouveau'?'selected':''}>➕ Nouvel artisan…</option>
+    ${Object.keys(parMetier).sort((a,b)=>a.localeCompare(b,'fr')).map(k=>`<optgroup label="${escSig(k)}">${parMetier[k].map(f=>`<option value="${f.id}" ${m.artisanId===f.id?'selected':''}>${escSig(f.nom)}${f.email?'':' (sans mail)'}</option>`).join('')}</optgroup>`).join('')}
+  </select></div>
+  <div class="g2c" id="dv-nouveau" style="display:${m.artisanId==='nouveau'?'':'none'}">
+    <div class="form-group"><label>Nom</label><input id="dv-nom" value="${escSig(m.nom)}"></div>
+    <div class="form-group"><label>Métier</label><input id="dv-metier" value="${escSig(m.metier)}" placeholder="Ex. : Plombier"></div>
+  </div>
+  <div class="form-group"><label>Mail de l’artisan</label><input id="dv-mail" type="email" value="${escSig(m.mail)}" placeholder="Enregistré dans sa fiche"></div>
+  <label style="display:flex;gap:8px;align-items:center;text-transform:none;font-size:13px;margin-bottom:10px"><input type="checkbox" id="dv-tu" ${m.tu?'checked':''} style="width:auto">Je le tutoie</label>
+  <div class="form-group"><label>Travaux à chiffrer</label>
+    <div style="max-height:150px;overflow-y:auto;border:0.5px solid var(--border2);border-radius:var(--radius);padding:6px 8px">
+      ${proposes.map(w=>`<label style="display:flex;gap:8px;align-items:flex-start;text-transform:none;font-size:13px;margin:0 0 5px"><input type="checkbox" data-dv-bt="${w.id}" ${m.woIds.includes(w.id)?'checked':''} style="width:auto;margin-top:3px"><span>${w.title}${w.topo_ref?.zoneName?` <span style="color:var(--text2);font-size:11px">· ${w.topo_ref.zoneName}</span>`:''}</span></label>`).join('')}
+    </div></div>
+  <div class="form-group"><label>Photos jointes</label><div id="dv-photos">${vignettesDevisHtml(m)}</div>
+    <input id="dv-ajout" type="file" accept="image/*" multiple style="margin-top:8px"><div id="dv-ajout-etat" style="font-size:11px;color:var(--text2)"></div></div>
+  <div class="form-group"><label>Message</label><textarea id="dv-message" rows="11" style="${champ};resize:vertical">${escSig(m.message??texteDevis(m))}</textarea>${expediteurSignature(logementDeBt(base)).name==='J&A SAVADUR'?'<div style="font-size:11px;color:var(--text2);margin-top:4px">Le logo J&amp;A SAVADUR sera ajouté sous votre message.</div>':''}</div>
+  <div style="font-size:11px;color:var(--text2);margin-bottom:10px">Le mail part de ${escSig(expediteurSignature(logementDeBt(base)).name)}, qui en reçoit une copie. La réponse de l’artisan arrivera dans cette boîte.</div>
+  <div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn" id="mc2">Fermer</button><button type="button" class="btn btn-p" id="dv-envoyer">✉️ Envoyer la demande</button></div>`;
+}
+// Photo reduite a 1600 px avant l'envoi, pour que le mail passe.
+async function photoEnPieceJointe(url,n){
+  const r=await fetch(url);
+  if(!r.ok)throw new Error('photo '+n+' illisible');
+  const blob=await r.blob();
+  try{
+    const img=await createImageBitmap(blob,{imageOrientation:'from-image'});
+    const k=Math.min(1,1600/Math.max(img.width,img.height));
+    const c=document.createElement('canvas');c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+    c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    return{name:'photo-'+n+'.jpg',content:c.toDataURL('image/jpeg',0.85).split(',')[1]};
+  }catch(e){
+    return{name:'photo-'+n+'.'+(url.split('?')[0].split('.').pop()||'jpg'),content:await blobToBase64(blob)};
+  }
+}
+// La signature Gmail ne suit pas les mails envoyés par l'application : le logo est ajouté ici.
+const LOGO_MAIL_SAVADUR='<p style="margin-top:18px"><img src="https://antoinejosse56-lang.github.io/GMAO/logo-savadur.png" alt="J&amp;A SAVADUR" width="220" style="max-width:100%;height:auto"></p>';
+async function envoyerDemandeDevis(bouton){
+  const m=S.modal,bts=btChoisis(m);
+  if(!bts.length)return alert('Cochez au moins un travail.');
+  let fr=(S.fournisseurs||[]).find(f=>f.id===m.artisanId);
+  const nom=fr?fr.nom:m.artisanId==='nouveau'?m.nom.trim():'';
+  if(!nom)return alert('Choisissez l’artisan.');
+  const mail=m.mail.trim();
+  if(!ADRESSE_MAIL.test(mail))return alert('Adresse mail de l’artisan manquante ou incorrecte.');
+  const message=(m.message??texteDevis(m)).trim();
+  if(!message)return alert('Le message est vide.');
+  if(!BREVO_API_KEY)BREVO_API_KEY=ensureBrevoKey();
+  if(!BREVO_API_KEY)return alert('Clé Brevo manquante — mail non envoyé.');
+  const photos=photosDevis(m).filter(p=>!m.exclues.includes(p.url));
+  const exp=expediteurSignature(logementDeBt(bts[0]));
+  if(!confirm('Envoyer à '+nom+' ('+mail+') avec '+photos.length+' photo(s) ?'))return;
+  bouton.disabled=true;bouton.textContent='⏳ Envoi…';
+  try{
+    const attachment=[];
+    for(let i=0;i<photos.length;i++)attachment.push(await photoEnPieceJointe(photos[i].url,i+1));
+    const resp=await fetch('https://api.brevo.com/v3/smtp/email',{method:'POST',
+      headers:{'api-key':BREVO_API_KEY,'Content-Type':'application/json','Accept':'application/json'},
+      body:JSON.stringify({sender:exp,replyTo:exp,to:[{email:mail,name:nom}],bcc:[exp],subject:objetDevis(m),
+        htmlContent:'<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5">'+escSig(message).replace(/\n/g,'<br>')+(exp.name==='J&A SAVADUR'?LOGO_MAIL_SAVADUR:'')+'</div>',
+        ...(attachment.length?{attachment}:{})})});
+    if(!resp.ok)throw new Error(await resp.text());
+  }catch(e){
+    bouton.disabled=false;bouton.textContent='✉️ Envoyer la demande';
+    return alert('Mail non envoyé : '+e.message);
+  }
+  // Le mail est parti : on garde la trace (artisan, bons de travaux).
+  const ratés=[];
+  if(!fr)fr=(S.fournisseurs||[]).find(f=>(f.nom||'').trim().toLowerCase()===nom.toLowerCase());
+  if(!fr){
+    const{data,error}=await sb.from('fournisseurs').insert({nom,email:mail,corps_metier:m.metier.trim()||null}).select().single();
+    if(error)ratés.push('fiche artisan');else{S.fournisseurs.push(data);fr=data;}
+  }else if(!fr.email){
+    const{error}=await sb.from('fournisseurs').update({email:mail}).eq('id',fr.id);
+    if(error)ratés.push('mail de l’artisan');else fr.email=mail;
+  }
+  if(fr)try{localStorage.setItem('gmao_tu_'+fr.id,m.tu?'1':'0');}catch(e){}
+  const maintenant=new Date();
+  for(const w of bts){
+    const journal=[...(w.journal||[]),{id:uid(),date:maintenant.toLocaleDateString('fr-FR')+' '+maintenant.toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'}),by:S.currentUser?.name||'—',
+      note:'📨 Devis et disponibilités demandés à '+nom.replace(/[<>]/g,' '),demande:{artisan:nom,email:mail,le:maintenant.toLocaleDateString('sv')}}];
+    const{error}=await sb.from('work_orders').update({journal}).eq('id',w.id);
+    if(error)ratés.push('journal de « '+w.title+' »');else w.journal=journal;
+  }
+  S.modal=null;render();
+  alert('✓ Demande envoyée à '+nom+'.'+(ratés.length?'\n\nNon enregistré : '+ratés.join(', ')+'.':''));
+}
+// Ce qui, dans l'etat des lieux ou les defauts retenus, peut devenir un travail.
+function reservesDe(t){
+  const lignes=[];
+  (S.signatures||[]).filter(s=>s.tenant_id===t.id&&s.nature==='constats'&&s.traite_le&&!s.annule_le).forEach(s=>
+    (s.constats?.items||[]).filter(x=>x.accepte).forEach(x=>lignes.push({texte:x.piece+' : '+x.description,source:'Défaut signalé par le locataire',photos:x.chemin?[urlCoffre(x.chemin)]:[],coche:true})));
+  const edl=(S.logementEdl||[]).filter(e=>e.tenant_id===t.id).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')))[0];
+  if(!edl)return lignes;
+  const quand='État des lieux '+(edl.type==='sortie'?'de sortie':'d’entrée')+' du '+dateLabel(edl.date);
+  (edl.structure||[]).forEach(room=>{
+    (room.items||[]).forEach(item=>{
+      const v=edl.data?.[room.key+'.'+item];
+      if(!v)return;
+      const desc=(v.description||'').trim();
+      if(v.etat!=='M'&&v.etat!=='P'&&!desc)return;
+      lignes.push({texte:room.label+' — '+(EDL_ITEM_CATALOG[item]||item)+' : '+(desc||'état '+EDL_ETAT_LABELS[v.etat].toLowerCase()),
+        source:quand+(v.etat?' · '+EDL_ETAT_LABELS[v.etat]:''),photos:(v.photos||[]).map(p=>p.url).filter(Boolean),coche:v.etat==='M'||(v.etat==='P'&&!!desc)});
+    });
+    const r=edl.data?._radiateurs?.[room.key];
+    if(r?.etat==='froid')lignes.push({texte:room.label+' — Radiateur qui ne chauffe pas'+(r.obs?' : '+r.obs:''),source:quand,photos:[],coche:true});
+  });
+  (edl.observations||'').split(/\n+/).map(x=>x.trim()).filter(Boolean).forEach(x=>lignes.push({texte:x,source:quand+' · observations',photos:[],coche:false}));
+  return lignes;
+}
+function travauxReservesHtml(m){
+  const champ='width:100%;padding:7px 9px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:13px';
+  return `${m.lignes.length?m.lignes.map((l,i)=>`<div style="display:flex;gap:8px;align-items:flex-start;margin-bottom:8px">
+      <input type="checkbox" data-tr-coche="${i}" ${l.coche?'checked':''} style="width:18px;height:18px;margin-top:8px;flex:0 0 auto">
+      <div style="flex:1;min-width:0"><input data-tr-texte="${i}" value="${escSig(l.texte)}" style="${champ}">
+        <div style="font-size:11px;color:var(--text2)">${escSig(l.source)}${l.photos.length?' · '+l.photos.length+' photo(s)':''}</div></div>
+    </div>`).join(''):'<div style="font-size:12px;color:var(--text2);margin-bottom:8px">Rien à reprendre de l’état des lieux ni des défauts signalés. Saisissez les travaux ci-dessous.</div>'}
+  <div class="form-group"><label>Autres travaux (un par ligne)</label><textarea id="tr-extra" rows="3" style="${champ};resize:vertical" placeholder="Ex. : changer le barillet de la porte d’entrée">${escSig(m.extra)}</textarea></div>
+  <label style="display:flex;gap:8px;align-items:center;text-transform:none;font-size:13px;margin-bottom:12px"><input type="checkbox" id="tr-groupe" ${m.groupe?'checked':''} style="width:auto">Regrouper dans un seul bon de travaux</label>
+  <div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn" id="mc2">Fermer</button><button type="button" class="btn btn-p" id="tr-creer">Créer les travaux</button></div>`;
+}
+async function creerTravauxReserves(bouton){
+  const m=S.modal,t=m.tenant;
+  // Le texte peut venir du locataire : on retire ce qui casserait l'affichage.
+  const propre=x=>String(x).replace(/[<>]/g,' ').replace(/"/g,'”').trim();
+  const choisies=[...m.lignes.filter(l=>l.coche),...m.extra.split('\n').map(texte=>({texte,photos:[]}))]
+    .map(l=>({texte:propre(l.texte),photos:l.photos})).filter(l=>l.texte);
+  if(!choisies.length)return alert('Cochez ou saisissez au moins un travail.');
+  const topo=resolveTopoRefFromBienStr(normBienSep(t.logement));
+  if(!topo&&!confirm('Ce logement n’est pas retrouvé dans les biens : les bons seront créés sans localisation. Continuer ?'))return;
+  const bon=(title,description,photos)=>({title,description,category:'Réparation',status:'open',date:NOW,cost:0,paid:false,topo_ref:topo,journal:[],checklist:[],
+    docs:photos.map(url=>({id:uid(),url,date:NOW,name:'Photo',type:'photo',phase:'avant'}))});
+  const bons=m.groupe&&choisies.length>1
+    ?[bon('Travaux — '+(topo?.zoneName||topo?.propName||t.logement),choisies.map(l=>'- '+l.texte).join('\n'),choisies.flatMap(l=>l.photos))]
+    :choisies.map(l=>l.texte.length<=70?bon(l.texte,'',l.photos):bon(l.texte.slice(0,67).trim()+'…',l.texte,l.photos));
+  bouton.disabled=true;bouton.textContent='⏳ Création…';
+  const{data,error}=await sb.from('work_orders').insert(bons).select();
+  if(error){bouton.disabled=false;bouton.textContent='Créer les travaux';return alert('Erreur : '+error.message);}
+  S.workOrders.unshift(...data);
+  if(confirm('✓ '+data.length+' bon(s) de travaux créé(s).\n\nDemander un devis à un artisan maintenant ?'))return ouvrirDemandeDevis(data.map(w=>w.id));
+  S.modal={type:'field-documents',tenant:t};render();
+}
+function lierTravaux(){
+  document.querySelectorAll('[data-devis-demande]').forEach(el=>el.onclick=()=>ouvrirDemandeDevis([el.dataset.devisDemande]));
+  document.querySelectorAll('[data-travaux-reserves]').forEach(el=>el.onclick=()=>{
+    const t=S.tenants.find(x=>x.id===el.dataset.travauxReserves);
+    if(!t)return;
+    S.modal={type:'travaux-reserves',tenant:t,lignes:reservesDe(t),extra:'',groupe:false};render();
+  });
+  const m=S.modal;
+  if(m?.type==='travaux-reserves'){
+    document.querySelectorAll('[data-tr-coche]').forEach(el=>el.onchange=()=>{m.lignes[el.dataset.trCoche].coche=el.checked;});
+    document.querySelectorAll('[data-tr-texte]').forEach(el=>el.oninput=()=>{m.lignes[el.dataset.trTexte].texte=el.value;});
+    const extra=document.getElementById('tr-extra');if(extra)extra.oninput=()=>{m.extra=extra.value;};
+    const groupe=document.getElementById('tr-groupe');if(groupe)groupe.onchange=()=>{m.groupe=groupe.checked;};
+    const creer=document.getElementById('tr-creer');if(creer)creer.onclick=()=>creerTravauxReserves(creer);
+  }
+  const choix=document.getElementById('dv-artisan');
+  if(m?.type!=='devis-artisan'||!choix)return;
+  const el=id=>document.getElementById(id);
+  // Mise a jour sur place (sans render) pour garder la position dans la fenetre.
+  const refaireMessage=()=>{if(m.message===null)el('dv-message').value=texteDevis(m);};
+  const lierPhotos=()=>document.querySelectorAll('[data-dv-photo]').forEach(c=>c.onchange=()=>{
+    const url=c.dataset.dvPhoto;
+    m.exclues=c.checked?m.exclues.filter(u=>u!==url):[...m.exclues,url];
+    c.previousElementSibling.style.opacity=c.checked?'1':'.35';
+    refaireMessage();
+  });
+  const refairePhotos=()=>{el('dv-photos').innerHTML=vignettesDevisHtml(m);lierPhotos();};
+  lierPhotos();
+  choix.onchange=()=>{
+    m.artisanId=choix.value;
+    const f=(S.fournisseurs||[]).find(x=>x.id===choix.value);
+    m.mail=f?.email||'';el('dv-mail').value=m.mail;
+    el('dv-nouveau').style.display=choix.value==='nouveau'?'':'none';
+    m.tu=!!f&&localStorage.getItem('gmao_tu_'+f.id)==='1';el('dv-tu').checked=m.tu;
+    refaireMessage();
+  };
+  el('dv-nom').oninput=()=>{m.nom=el('dv-nom').value;};
+  el('dv-metier').oninput=()=>{m.metier=el('dv-metier').value;};
+  el('dv-mail').oninput=()=>{m.mail=el('dv-mail').value;};
+  el('dv-tu').onchange=()=>{
+    if(m.message!==null&&!confirm('Réécrire le message ? Vos modifications seront remplacées.')){el('dv-tu').checked=m.tu;return;}
+    m.tu=el('dv-tu').checked;m.message=null;refaireMessage();
+  };
+  el('dv-message').oninput=()=>{m.message=el('dv-message').value;};
+  document.querySelectorAll('[data-dv-bt]').forEach(c=>c.onchange=()=>{
+    m.woIds=c.checked?[...m.woIds,c.dataset.dvBt]:m.woIds.filter(id=>id!==c.dataset.dvBt);
+    refairePhotos();
+    if(m.message!==null)alert('Votre message a été modifié à la main : ajoutez ou retirez ce travail dans le texte.');
+    refaireMessage();
+  });
+  el('dv-ajout').onchange=async()=>{
+    const fichiers=[...el('dv-ajout').files],w=btChoisis(m)[0],etat=el('dv-ajout-etat');
+    if(!fichiers.length)return;
+    if(!w){alert('Cochez d’abord un travail.');return;}
+    etat.textContent='⏳ Envoi des photos…';
+    const ajouts=[];
+    for(let i=0;i<fichiers.length;i++){
+      const f=fichiers[i],path='bt/'+w.id+'/'+Date.now()+'-'+i+'.'+(f.name.split('.').pop()||'jpg').toLowerCase();
+      const{error}=await sb.storage.from('documents-locataires').upload(path,f,{contentType:f.type||'image/jpeg',cacheControl:'0'});
+      if(error){alert('Photo non envoyée : '+error.message);continue;}
+      ajouts.push({id:uid(),url:sb.storage.from('documents-locataires').getPublicUrl(path).data.publicUrl,date:NOW,name:'Photo',type:'photo',phase:'avant'});
+    }
+    if(ajouts.length){
+      const docs=[...(w.docs||[]),...ajouts];
+      const{error}=await sb.from('work_orders').update({docs}).eq('id',w.id);
+      if(error)alert('Erreur : '+error.message);else w.docs=docs;
+    }
+    etat.textContent='';el('dv-ajout').value='';
+    refairePhotos();refaireMessage();
+  };
+  el('dv-envoyer').onclick=()=>envoyerDemandeDevis(el('dv-envoyer'));
+}
 function lierSignatures(){
   const revenir=async t=>{await Promise.all([chargerSignatures(),relireDocumentsLocataire(t)]);S.modal={type:'field-documents',tenant:t};render();};
   const ouvrirDemande=(attribut,type)=>document.querySelectorAll('['+attribut+']').forEach(el=>el.onclick=()=>{
@@ -2661,6 +2970,7 @@ const VUE_ONGLETS={compteurs:['compteurs_savadur','compteurs_perso'],locatif:['l
 function vueAutorisee(vue){
   const onglets=getUserVisibleTabs(); // null = tout (administrateur)
   if(!onglets||vue==='mobile_home')return true;
+  if(vue==='saisie')return ongletsSaisie().length>0;
   if(vue==='asset_detail'){const per=perimetreUtilisateur();return !per||per.ids.has(S.selectedAsset?.id);}
   return onglets.includes(vue)||(VUE_ONGLETS[vue]||[]).some(v=>onglets.includes(v));
 }
@@ -3039,10 +3349,536 @@ function navItems(){
 }
 
 
+// ---------------------------------------------------------------------------
+// Menu a cinq entrees, choix SAVADUR / Perso en haut et recherche partout.
+// Les identifiants de page ne changent pas : navItems() reste la liste des pages et des droits.
+// « * » = page declinee en _savadur et _perso.
+// ---------------------------------------------------------------------------
+const MENU=[
+  {id:'accueil',nom:'Aujourd’hui',icone:'📌',pages:['mobile_home']},
+  {id:'travaux',nom:'Travaux',icone:'🔧',pages:['workorders','chantiers','maintenance']},
+  {id:'logements',nom:'Logements',icone:'🏘',pages:['locatif*','bien*','dossiers*','compteurs*','reservations']},
+  {id:'argent',nom:'Argent',icone:'💶',pages:['factures*','finances*','releve*']},
+  {id:'plus',nom:'Matériel et famille',icone:'📦',pages:['tools','consommables','rangements','loans','vehicles','famille','users','settings']},
+];
+const NOM_PAGE={workorders:'Bons de travaux',maintenance:'Gammes',locatif:'Locataires',bien:'Biens',dossiers:'Documents',compteurs:'Compteurs',
+  factures:'Factures',finances:'Coûts et revenus',releve:'Banque',tools:'Outils',loans:'Prêts',vehicles:'Véhicules',famille:'Famille'};
+const baseDeVue=v=>v==='topology'?'bien':String(v||'').replace(/_(savadur|perso)$/,'');
+function menuModele(){
+  const pages={};
+  navItems().forEach(g=>g.items.forEach(i=>{pages[i.id]=i;}));
+  const societes=['savadur','perso'].filter(soc=>Object.keys(pages).some(id=>id.endsWith('_'+soc)));
+  const suffixe=/_(savadur|perso)$/.exec(S.view||'')?.[1];
+  if(!S.societe)S.societe=localStorage.getItem('gmao_societe')||'savadur';
+  if(suffixe&&suffixe!==S.societe){S.societe=suffixe;try{localStorage.setItem('gmao_societe',suffixe);}catch(e){}}
+  if(societes.length&&!societes.includes(S.societe))S.societe=societes[0];
+  const vue=baseDeVue(S.view==='saisie'?'mobile_home':S.view==='asset_detail'?(S.assetDetailFrom||'bien'):S.view);
+  const idPage=(p,soc)=>p.endsWith('*')?p.slice(0,-1)+'_'+soc:p;
+  const entrees=MENU.map(section=>{
+    const enfants=section.pages.map(p=>{
+      const page=pages[idPage(p,S.societe)],base=p.replace('*','');
+      return page&&{id:page.id,base,nom:NOM_PAGE[base]||page.label,badge:page.badge,actif:base===vue};
+    }).filter(Boolean);
+    // pastille : les deux societes comptent, pour ne rien cacher
+    const badge=section.pages.flatMap(p=>p.endsWith('*')?[idPage(p,'savadur'),idPage(p,'perso')]:[p]).reduce((n,id)=>n+(Number(pages[id]?.badge)||0),0);
+    const actif=section.pages.some(p=>p.replace('*','')===vue);
+    const memoire=enfants.find(e=>e.base===S.dernierePage?.[section.id]);
+    if(actif){S.dernierePage=S.dernierePage||{};S.dernierePage[section.id]=vue;}
+    return{...section,enfants,badge,actif,cible:(memoire||enfants[0])?.id};
+  }).filter(e=>e.enfants.length);
+  const courante=entrees.find(e=>e.actif);
+  // bascule SAVADUR / Perso : meme page chez l'autre, sinon sa premiere page de la rubrique
+  let bascule=null;
+  if(suffixe&&societes.length===2&&courante){
+    bascule=societes.map(soc=>({soc,actif:soc===S.societe,
+      id:pages[vue+'_'+soc]?.id||courante.pages.filter(p=>p.endsWith('*')).map(p=>idPage(p,soc)).find(id=>pages[id])})).filter(b=>b.id);
+    if(bascule.length<2)bascule=null;
+  }
+  return{entrees,courante,bascule};
+}
+function sousMenuHtml({courante,bascule}){
+  if(!courante||(courante.enfants.length<2&&!bascule))return '';
+  return `<div class="sous-menu">
+    ${bascule?`<div class="societe">${bascule.map(b=>`<button type="button" class="${b.actif?'on':''}" data-nav="${b.id}">${b.soc==='savadur'?'SAVADUR':'Perso'}</button>`).join('')}</div>`:''}
+    ${courante.enfants.map(e=>`<button type="button" class="sous-page ${e.actif?'on':''}" data-nav="${e.id}">${e.nom}${e.badge?` <span class="badge bred">${e.badge}</span>`:''}</button>`).join('')}
+  </div>`;
+}
+function allerPage(vue){
+  S.view=vue;S.selectedAsset=null;S.filter={cat:'all',search:''};
+  if(!['topology','bien_savadur','bien_perso'].includes(vue)){S.topoState.zoneId=null;S.topoState.subZoneId=null;S.topoState.tradeId=null;}
+  if(vue==='factures_savadur')S.factTab='savadur';
+  if(vue==='factures_perso')S.factTab='perso';
+  if(vue==='finances_savadur')S.finFactCpte='savadur';
+  if(vue==='finances_perso')S.finFactCpte='perso';
+  render();
+}
+const sansAccents=t=>String(t??'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+// Resultats : seulement ce que le compte a le droit d'ouvrir.
+function resultatsRecherche(saisie){
+  const mots=sansAccents(saisie).split(/\s+/).filter(Boolean);
+  if(mots.join('').length<2)return [];
+  const va=(...textes)=>{const t=sansAccents(textes.filter(Boolean).join(' '));return mots.every(m=>t.includes(m));};
+  const groupes=[];
+  const groupe=(titre,liste)=>{if(liste.length)groupes.push({titre,total:liste.length,liste:liste.slice(0,6)});};
+  const ouvrir=(vue,suite)=>()=>{allerPage(vue);if(suite){suite();render();}};
+  const compte=l=>dubailFilter(l||'')?'savadur':'perso';
+  const admin=isAdmin();
+  avecPerimetre(()=>{
+    const pages=[];
+    menuModele().entrees.forEach(e=>e.enfants.forEach(p=>{if(va(p.nom,e.nom))pages.push({titre:p.nom,sous:e.nom,action:ouvrir(p.id)});}));
+    groupe('Pages',pages);
+    groupe('Locataires',(S.tenants||[]).filter(t=>vueAutorisee('locatif_'+compte(t.logement))&&va(t.nom,t.logement,t.email,t.telephone,...(t.colocataires||[]).map(c=>c?.nom)))
+      .sort((a,b)=>(a.actif===false)-(b.actif===false))
+      .map(t=>({titre:t.nom,sous:t.logement+(t.actif===false?' · parti':''),tel:t.telephone,mail:t.email,
+        action:ouvrir('locatif_'+compte(t.logement),()=>{S.locatifTab='tenants';if(admin)S.modal={type:'edit-tenant',tenant:t};})})));
+    if(vueAutorisee('workorders'))groupe('Bons de travaux',(S.workOrders||[]).filter(w=>va(w.title,w.description,w.topo_ref?.propName,w.topo_ref?.zoneName,w.by_user))
+      .sort((a,b)=>(a.status==='done')-(b.status==='done')||String(b.date||'').localeCompare(String(a.date||'')))
+      .map(w=>({titre:w.title,sous:[w.status==='done'?'Terminé':'Ouvert',w.topo_ref?.zoneName||w.topo_ref?.propName,dateLabel(w.date)].filter(Boolean).join(' · '),
+        action:ouvrir('workorders',()=>{S.modal={type:'view-wo',wo:w};})})));
+    if(vueAutorisee('chantiers'))groupe('Chantiers',(S.chantiers||[]).filter(c=>va(c.nom,c.description,c.bien))
+      .map(c=>({titre:c.nom,sous:c.bien||'',action:ouvrir('chantiers',admin?()=>{S.modal={type:'edit-chantier',chantier:c};}:null)})));
+    if(admin){
+      groupe('Documents',(S.bienDocuments||[]).filter(d=>d.document_url&&va(d.fichier_nom,d.type,d.bien,d.notes))
+        .sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')))
+        .map(d=>({titre:d.fichier_nom||d.type,sous:[d.type,d.bien,d.date?dateLabel(d.date):''].filter(Boolean).join(' · '),lien:d.document_url})));
+      groupe('Factures',(S.factures||[]).filter(f=>va(f.fournisseur,f.description,f.numero,f.bien,f.montant_ttc==null?'':Number(f.montant_ttc).toFixed(2),f.montant_ttc==null?'':Number(f.montant_ttc).toFixed(2).replace('.',',')))
+        .sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')))
+        .map(f=>({titre:(f.fournisseur||'—')+(f.montant_ttc!=null?' · '+parseFloat(f.montant_ttc).toFixed(2)+' €':''),sous:[f.date?dateLabel(f.date):'',f.description].filter(Boolean).join(' · '),
+          action:ouvrir('factures_'+(f.compte==='perso'?'perso':'savadur'),()=>{S.modal={type:'edit-facture',facture:f};})})));
+      groupe('Artisans et fournisseurs',(S.fournisseurs||[]).filter(f=>va(f.nom,f.corps_metier,f.email,f.telephone))
+        .map(f=>({titre:f.nom,sous:f.corps_metier||'',tel:f.telephone,mail:f.email,
+          action:ouvrir('factures_savadur',()=>{S.factTab='fournisseurs';S.modal={type:'edit-fournisseur',fournisseur:f};})})));
+    }
+    if(vueAutorisee('vehicles'))groupe('Véhicules et équipements',(S.assets||[]).filter(a=>va(a.name,a.category,a.location,a.carte_grise?.immatriculation))
+      .map(a=>({titre:a.name,sous:[a.category,a.location].filter(Boolean).join(' · '),action:()=>{S.assetDetailFrom=S.view;S.selectedAsset=a;S.view='asset_detail';render();}})));
+    if(vueAutorisee('tools'))groupe('Outils',(S.tools||[]).filter(t=>va(t.name,t.category,t.location,t.location_detail))
+      .map(t=>({titre:t.name,sous:[t.location,t.location_detail].filter(Boolean).join(' · '),action:ouvrir('tools',admin?()=>{S.modal={type:'edit-tool',tool:t};}:null)})));
+    if(vueAutorisee('consommables'))groupe('Consommables',(S.consommables||[]).filter(c=>va(c.nom,c.reference,c.categorie,c.emplacement))
+      .map(c=>({titre:c.nom,sous:['Stock '+(c.stock??'—'),c.emplacement].filter(Boolean).join(' · '),action:ouvrir('consommables')})));
+  });
+  return groupes;
+}
+function ouvrirRecherche(){
+  if(document.getElementById('rech'))return;
+  const fond=document.createElement('div');
+  fond.id='rech';
+  fond.innerHTML=`<div class="rech-boite"><div class="rech-tete"><input id="rech-saisie" type="search" placeholder="Un nom, un logement, une facture, un outil…" autocomplete="off"><button type="button" class="btn" id="rech-fermer">Fermer</button></div><div id="rech-liste"></div></div>`;
+  document.body.appendChild(fond);
+  const saisie=fond.querySelector('#rech-saisie'),liste=fond.querySelector('#rech-liste');
+  const fermer=()=>fond.remove();
+  let actions=[];
+  const montrer=()=>{
+    actions=[];
+    const groupes=resultatsRecherche(saisie.value);
+    liste.innerHTML=groupes.length?groupes.map(g=>`<div class="rech-groupe">${g.titre}${g.total>g.liste.length?` (${g.liste.length} sur ${g.total})`:''}</div>`
+      +g.liste.map(r=>{
+        const n=actions.push(r)-1;
+        const texte=`<span class="rech-titre">${escSig(r.titre)}</span><span class="rech-sous">${escSig(r.sous)}</span>`;
+        return `<div class="rech-ligne">${r.lien?`<a href="${r.lien}" target="_blank" rel="noopener" class="rech-cible">${texte}</a>`:`<button type="button" class="rech-cible" data-rech="${n}">${texte}</button>`}
+          ${r.tel?`<a class="btn btn-sm" href="tel:${escSig(String(r.tel).replace(/[^+\d]/g,''))}" title="Appeler">📞</a>`:''}${r.mail?`<a class="btn btn-sm" href="mailto:${escSig(r.mail)}" title="Écrire">✉️</a>`:''}</div>`;
+      }).join('')).join('')
+      :`<div class="rech-vide">${saisie.value.trim().length<2?'Tapez au moins deux lettres.':'Rien trouvé.'}</div>`;
+    liste.querySelectorAll('[data-rech]').forEach(b=>b.onclick=()=>{const r=actions[b.dataset.rech];fermer();S.modal=null;r.action();});
+  };
+  saisie.oninput=montrer;
+  saisie.onkeydown=e=>{if(e.key==='Enter')liste.querySelector('.rech-cible')?.click();};
+  fond.onclick=e=>{if(e.target===fond)fermer();};
+  fond.onkeydown=e=>{if(e.key==='Escape')fermer();};
+  fond.querySelector('#rech-fermer').onclick=fermer;
+  montrer();saisie.focus();
+}
+document.addEventListener('keydown',e=>{
+  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'&&S.currentUser){e.preventDefault();ouvrirRecherche();}
+});
+
+// ── Calculs de saisie, communs aux tableaux complets et à la saisie rapide ──────
+const MOIS_SAISIE=['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
+const centimes=n=>Math.round((n||0)*100)/100;
+// Loyer du mois : loyer + charges (TTC pour un bail commercial), au prorata à l'entrée et à la sortie
+function montantDuMois(t,annee,mois0){
+  const plein=centimes(((parseFloat(t.loyer_ref)||0)+(parseFloat(t.charges)||0))*(t.type_bail==='commercial'?1.2:1));
+  const prorata=prorataLoyerInfo(t,annee,mois0);
+  return{plein,prorata,du:centimes(plein*prorata.factor)};
+}
+function minutesDe(h){if(!h)return null;const[a,b]=h.split(':').map(Number);return a*60+b;}
+// Crèche : minutes en plus du contrat, arrondies au quart d'heure supérieur
+function minutesSupCreche(depose,recup,contratDep,contratRec){
+  let total=0;
+  if(depose){const e=minutesDe(contratDep||'09:00')-minutesDe(depose);if(e>0)total+=Math.ceil(e/15)*15;}
+  if(recup){const e=minutesDe(recup)-minutesDe(contratRec||'16:30');if(e>0)total+=Math.ceil(e/15)*15;}
+  return total;
+}
+// École : colonnes d'une journée. Pas de périscolaire le mercredi, au centre de loisirs ou en absence.
+function colonnesEcole({mercredi,centre,absent,cantine,matin,soir,typeMatin,typeSoir}){
+  const sans=mercredi||centre||absent;
+  const m=sans?0:Math.ceil((parseInt(matin)||0)/15)*15,s=sans?0:Math.ceil((parseInt(soir)||0)/15)*15;
+  return{peri_matin_dep:null,peri_matin_fin:null,peri_soir_dep:null,peri_soir_fin:null,
+    peri_matin_min:typeMatin==='non_prevu'?0:m,peri_soir_min:typeSoir==='non_prevu'?0:s,
+    peri_matin_np_min:typeMatin==='non_prevu'?m:0,peri_soir_np_min:typeSoir==='non_prevu'?s:0,
+    type_peri:'prevu',cantine:!absent&&!!cantine,centre_loisir:!!centre,absence_autorisee:!!absent};
+}
+// Revenu net hors ménage. Le montant noté peut être le versement reçu (commission déjà retirée),
+// le prix nuits + ménage, ou le total payé par le client : on ne retire la commission qu'une fois.
+function netReservation(r){
+  const source=r.source||'lodgify';
+  if(source==='lodgify')return r.montant_nuits||0;
+  const total=r.montant_total||0,menage=r.frais_menage||0;
+  if(source!=='booking')return total-menage;
+  const brut=(r.montant_nuits||0)+menage,commission=r.frais_resa||0;
+  if(r.taxe_sejour!=null&&Math.abs(brut+commission+r.taxe_sejour-total)<1)return total-r.taxe_sejour-commission-menage;
+  return total-menage-(Math.abs(brut-total)<1?commission:0);
+}
+const menageParDefaut=r=>r.room==='T2'?35:30;
+// Réservation : ce qu'on enregistre selon la plateforme. Montant vide = les montants déjà notés ne bougent pas.
+function colonnesReservation(r,{source,adultes,menage,prestataire,montant}){
+  const u={source,nb_adultes:adultes,frais_menage:menage,menage_prestataire:prestataire};
+  if(!(montant>0))return u;
+  const nuits=r.nb_nuits||1;
+  const taxe=base=>calcTaxeSejour(adultes,nuits,base,S.taxeSejourTaux,S.taxeSejourPlafond);
+  u.montant_estime=false;
+  if(source==='airbnb')u.montant_total=montant;                         // ce que vous recevez
+  else if(source==='booking'){                                          // total payé par le client
+    const commission=centimes((montant-menage)*0.18/1.18),base=montant-menage-commission,t=taxe(base);
+    Object.assign(u,{montant_total:montant,frais_resa:commission,taxe_sejour:t,montant_nuits:centimes(base-t)});
+  }else{                                                                // direct : les nuits seules
+    const t=taxe(montant);
+    Object.assign(u,{montant_nuits:montant,taxe_sejour:t,montant_total:centimes(montant+menage+t)});
+  }
+  return u;
+}
+
+// ── Saisie rapide (téléphone) : loyer, meublé, crèche, école ──────────────────
+const ONGLETS_SAISIE=[['loyer','💰 Loyer','locatif'],['meuble','🏠 Meublé','reservations'],['creche','🍼 Crèche','famille'],['ecole','🏫 École','famille']];
+const PAGE_COMPLETE={loyer:"S.view='locatif';S.locatifTab='loyers';render()",meuble:"S.view='reservations';render()",
+  creche:"S.view='famille';S.familleTab='creche';render()",ecole:"S.view='famille';S.familleTab='ecole';render()"};
+function ongletsSaisie(){return ONGLETS_SAISIE.filter(o=>vueAutorisee(o[2]));}
+const isoLocal=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+const eurosSR=n=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'}).format(n||0);
+const jjmm=iso=>iso?iso.slice(8,10)+'/'+iso.slice(5,7):'?';
+function etatSR(){
+  if(!S.sr){const d=new Date();S.sr={onglet:'loyer',tenantId:'',mois0:d.getMonth(),annee:d.getFullYear(),jour:isoLocal(d),enfant:{},resaId:null,source:null,lu:{},message:null};}
+  const permis=ongletsSaisie().map(o=>o[0]);
+  if(permis.length&&!permis.includes(S.sr.onglet))S.sr.onglet=permis[0];
+  return S.sr;
+}
+function ouvrirSaisie(onglet){
+  S.sr=null;etatSR().onglet=onglet;etatSR();
+  S.view='saisie';S.modal=null;render();window.scrollTo(0,0);
+}
+// La ligne affichée est relue dans la base : elle a pu être saisie depuis un autre appareil
+function cleSR(e){
+  if(e.onglet==='loyer')return e.tenantId?'loyer|'+e.tenantId+'|'+e.annee+'|'+e.mois0:null;
+  const enf=e.enfant[e.onglet];
+  return(e.onglet==='creche'||e.onglet==='ecole')&&enf?e.onglet+'|'+enf+'|'+e.jour:null;
+}
+async function ligneEnBase(cle){
+  const[type,qui,a,b]=cle.split('|');
+  let req;
+  if(type==='loyer')req=sb.from('rent_payments').select('*').eq('tenant_id',qui).eq('annee',Number(a)).eq('mois',MOIS_SAISIE[Number(b)]);
+  else{const[y,m,j]=a.split('-').map(Number);req=sb.from(type+'_saisies').select('*').eq('enfant_id',qui).eq('annee',y).eq('mois',m).eq('jour',j);}
+  const{data,error}=await req;
+  if(error)throw new Error(error.message);
+  return(data||[])[0]||null;
+}
+const tableMemoire=type=>type==='loyer'?'rentPayments':type==='creche'?'crecheSaisies':'ecoleSaisies';
+function rangerLigne(cle,ligne){
+  const t=tableMemoire(cle.split('|')[0]);
+  if(!ligne)return;
+  const i=(S[t]||[]).findIndex(x=>x.id===ligne.id);
+  if(i>=0)Object.assign(S[t][i],ligne);else (S[t]=S[t]||[]).push(ligne);
+}
+const empreinte=l=>l?JSON.stringify(Object.keys(l).sort().map(k=>[k,l[k]])):'';
+async function chargerLigneSR(cle){
+  const e=etatSR();
+  e.lu[cle]={enCours:true};
+  try{const ligne=await ligneEnBase(cle);rangerLigne(cle,ligne);e.lu[cle]={ligne};}
+  catch(err){e.lu[cle]={erreur:err.message};}
+  if(S.view==='saisie'&&cleSR(etatSR())===cle)render();
+}
+
+const champSR=(libelle,contenu)=>`<div class="sr-champ"><label>${libelle}</label>${contenu}</div>`;
+const interrupteurSR=(id,libelle,coche)=>`<label class="sr-coche"><span>${libelle}</span><input type="checkbox" id="${id}" ${coche?'checked':''}></label>`;
+function pillesSR(liste,choisi,attr){
+  return`<div class="sr-pilles">${liste.map(([v,t])=>`<button type="button" class="pill ${v===choisi?'active':''}" ${attr}="${v}">${t}</button>`).join('')}</div>`;
+}
+
+function srLoyerHtml(e){
+  const locataires=(S.tenants||[]).filter(t=>t.actif!==false);
+  let html=champSR('Locataire',`<select id="sr-loc"><option value="">— Choisir —</option>${locataires.map(t=>`<option value="${t.id}" ${t.id===e.tenantId?'selected':''}>${escSig(t.nom)} — ${escSig((t.logement||'').split('—').pop().trim())}</option>`).join('')}</select>`);
+  html+=`<div class="sr-2">${champSR('Mois',`<select id="sr-mois">${MOIS_SAISIE.map((m,i)=>`<option value="${i}" ${i===e.mois0?'selected':''}>${m}</option>`).join('')}</select>`)}
+    ${champSR('Année',`<select id="sr-annee">${[-1,0,1].map(d=>new Date().getFullYear()+d).map(a=>`<option ${a===e.annee?'selected':''}>${a}</option>`).join('')}</select>`)}</div>`;
+  const t=locataires.find(x=>x.id===e.tenantId);
+  if(!t)return html;
+  const lu=e.lu[cleSR(e)];
+  if(!lu||lu.enCours)return html+'<div class="sr-note">Lecture de la ligne…</div>';
+  if(lu.erreur)return html+`<div class="sr-note sr-alerte">Lecture impossible : ${escSig(lu.erreur)}</div><button type="button" class="btn" data-sr-relire>Réessayer</button>`;
+  const p=lu.ligne,mois=MOIS_SAISIE[e.mois0];
+  const{plein,prorata,du}=montantDuMois(t,e.annee,e.mois0);
+  const remise=p?.remise||0,attendu=centimes(Math.max(0,du-remise));
+  // ancien enregistrement « payé » sans montant : on propose le loyer noté
+  const ancien=p&&p.paye&&!(p.locataire_part>0)&&!(p.caf>0)&&!(p.remise>0);
+  const partLoc=p?(ancien?p.loyer||'':p.locataire_part||''):'';
+  const caf=p?.caf||'';
+  const avant=(S.rentPayments||[]).filter(x=>x.tenant_id===t.id&&x.caf>0&&(x.annee*12+MOIS_SAISIE.indexOf(x.mois))<(e.annee*12+e.mois0))
+    .sort((a,b)=>(b.annee*12+MOIS_SAISIE.indexOf(b.mois))-(a.annee*12+MOIS_SAISIE.indexOf(a.mois)))[0];
+  const avecCaf=t.caf===true||caf>0||!!avant;
+  html+=`<div class="sr-info">Attendu en ${mois.toLowerCase()} : <b>${eurosSR(attendu)}</b>
+    ${prorata.estProrata?`<br>Prorata ${prorata.joursOccupes}/${prorata.joursTotal} jours (mois entier : ${eurosSR(plein)})`:''}
+    ${remise>0?`<br>Remise de ${eurosSR(remise)} déjà notée`:''}
+    <br>${p?`Déjà saisi : ${eurosSR((p.locataire_part||0)+(p.caf||0))}${p.paye?' — soldé':''}`:'Rien de saisi pour ce mois'}</div>`;
+  const cafHtml=`<div class="sr-2">${champSR('CAF reçue (€)',`<input id="sr-caf" type="number" inputmode="decimal" step="0.01" value="${caf}">`)}
+      ${champSR('Reçue le',`<input id="sr-date-caf" type="date" value="${p?.date_caf||''}">`)}</div>
+    ${avant&&!caf?`<button type="button" class="btn btn-sm" data-sr-caf="${avant.caf}">Comme en ${avant.mois.toLowerCase()} : ${eurosSR(avant.caf)}</button>`:''}`;
+  html+=`<div class="sr-2">${champSR('Part locataire reçue (€)',`<input id="sr-part" type="number" inputmode="decimal" step="0.01" value="${partLoc}">`)}
+      ${champSR('Reçue le',`<input id="sr-date" type="date" value="${p?.date_loc||''}">`)}</div>
+    <button type="button" class="btn btn-sm" data-sr-tout="${attendu}">Tout est arrivé aujourd’hui</button>
+    ${avecCaf?cafHtml:`<details class="sr-details"><summary>CAF</summary>${cafHtml}</details>`}
+    <div class="sr-reste" id="sr-reste" data-attendu="${attendu}"></div>
+    ${interrupteurSR('sr-solde','Loyer soldé',!!p?.paye)}
+    ${champSR('Commentaire (sur la quittance)',`<input id="sr-comm" value="${escSig(p?.commentaire||'')}">`)}
+    ${t.email?interrupteurSR('sr-mail','Envoyer la quittance par e-mail (aperçu avant envoi)',false):''}`;
+  return html+boutonSR(dubailFilter(t.logement||'')?'locatif_savadur':'locatif_perso');
+}
+
+function srResaHtml(e){
+  const limite=isoLocal(new Date(Date.now()-15*864e5));
+  const liste=(S.reservations||[]).filter(r=>!resaInactive(r)&&(r.date_depart||'')>=limite).sort((a,b)=>(a.date_arrivee||'').localeCompare(b.date_arrivee||''));
+  if(!liste.length)return'<div class="sr-note">Aucune réservation en cours ou à venir.</div>';
+  const NOM={airbnb:'Airbnb',booking:'Booking',lodgify:'Direct'};
+  const visibles=e.toutesResas?liste:liste.slice(0,8);
+  let html='';
+  for(const r of visibles){
+    const ouverte=r.id===e.resaId;
+    const nom=r.guest_name&&!r.guest_name.includes('***')?r.guest_name:'Anonyme';
+    html+=`<div class="sr-resa ${ouverte?'on':''}"><button type="button" data-sr-resa="${r.id}">
+      <b>${jjmm(r.date_arrivee)} → ${jjmm(r.date_depart)}</b> · ${escSig(r.room||'')} · ${NOM[r.source]||escSig(r.source||'?')}
+      <span>${r.nb_nuits||'?'} nuit${r.nb_nuits>1?'s':''} · ${escSig(nom)} · ${r.montant_total?eurosSR(r.montant_total)+(r.montant_estime?' (estimé)':' ✓'):'à compléter'}</span></button>`;
+    if(ouverte){
+      const source=e.source||r.source||'airbnb';
+      const memeSource=source===(r.source||'airbnb');
+      // on ne repropose que le montant saisi de la même façon ; une estimation reste à confirmer
+      const montant=!memeSource||r.montant_estime?'':source==='airbnb'?r.montant_total||'':source==='booking'?(r.taxe_sejour!=null?r.montant_total||'':''):r.montant_nuits||'';
+      html+=`<div class="sr-detail">${pillesSR([['airbnb','Airbnb'],['booking','Booking'],['lodgify','Direct']],source,'data-sr-source')}
+        <div class="sr-2">${champSR('Adultes',`<input id="sr-adultes" type="number" inputmode="numeric" min="1" value="${r.nb_adultes||2}">`)}
+          ${champSR('Ménage (€)',`<input id="sr-menage" type="number" inputmode="decimal" step="0.01" value="${r.frais_menage??menageParDefaut(r)}">`)}</div>
+        ${interrupteurSR('sr-presta','Ménage fait par le prestataire',r.menage_prestataire!==false)}
+        ${champSR(source==='airbnb'?'Versement reçu d’Airbnb (€)':source==='booking'?'Total payé par le client (€)':'Montant des nuits (€)',`<input id="sr-montant" type="number" inputmode="decimal" step="0.01" value="${montant}">`)}
+        ${r.montant_total&&montant===''?`<div class="sr-note">Noté aujourd’hui : ${eurosSR(r.montant_total)}${r.montant_estime?' (estimation)':''}. Laissez vide pour ne pas le changer.</div>`:''}
+        <div class="sr-reste" id="sr-calcul"></div>
+        ${boutonSR('reservations')}</div>`;
+    }
+    html+='</div>';
+  }
+  if(liste.length>visibles.length)html+=`<button type="button" class="btn" data-sr-plus>Voir les ${liste.length-visibles.length} suivantes</button>`;
+  return html;
+}
+
+function srEnfantHtml(e){
+  const type=e.onglet,enfants=(S.famille||[]).filter(m=>m.type_membre===type);
+  if(!enfants.length)return`<div class="sr-note">Aucun enfant ${type==='creche'?'à la crèche':'à l’école'} dans la fiche Famille.</div>`;
+  if(!enfants.some(m=>m.id===e.enfant[type]))e.enfant[type]=enfants[0].id;
+  const enf=enfants.find(m=>m.id===e.enfant[type]);
+  const d=new Date(e.jour+'T12:00:00'),semaine=d.getDay();
+  const libelle=d.toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
+  let html=`<div class="sr-jour"><button type="button" class="btn" data-sr-jour="-1">◀</button>
+      <label><b>${libelle.charAt(0).toUpperCase()+libelle.slice(1)}</b><input type="date" id="sr-date-jour" value="${e.jour}"></label>
+      <button type="button" class="btn" data-sr-jour="1">▶</button></div>
+    ${enfants.length>1?pillesSR(enfants.map(m=>[m.id,escSig(m.prenom||m.nom||'?')]),enf.id,'data-sr-enfant'):`<div class="sr-note">${escSig(enf.prenom||enf.nom||'')}</div>`}`;
+  if(semaine===0||semaine===6)return html+'<div class="sr-info">Week-end : rien à saisir.</div>';
+  const lu=e.lu[cleSR(e)];
+  if(!lu||lu.enCours)return html+'<div class="sr-note">Lecture de la journée…</div>';
+  if(lu.erreur)return html+`<div class="sr-note sr-alerte">Lecture impossible : ${escSig(lu.erreur)}</div><button type="button" class="btn" data-sr-relire>Réessayer</button>`;
+  const s=lu.ligne,h=v=>(v||'').slice(0,5);
+  html+=`<div class="sr-note">${s?'Journée déjà enregistrée — vous pouvez la corriger.':'Rien d’enregistré ce jour-là.'}</div>`;
+  if(type==='creche'){
+    const c=enf.contrat_creche||{};
+    const contratDep=h(s?.heure_contrat_dep||c.heure_dep_defaut||'09:00'),contratRec=h(s?.heure_contrat_rec||c.heure_rec_defaut||'16:30');
+    if((c.jours_fermes||[]).includes(e.jour))html+='<div class="sr-info sr-alerte">⚠ Crèche fermée ce jour-là.</div>';
+    const heure=(id,lib,v)=>champSR(lib,`<input type="time" id="${id}" value="${h(v)}">`);
+    html+=`<div class="sr-2">${heure('sr-dep','Déposé plus tôt',s?.depose_anticipee)}${heure('sr-rec','Repris plus tard',s?.recuperation_tardive)}</div>
+      <div class="sr-2">${heure('sr-arr','Arrivée tardive',s?.arrivee_tardive)}${heure('sr-parti','Départ anticipé',s?.depart_anticipe)}</div>
+      ${interrupteurSR('sr-absent','Absence autorisée',s?.absence_autorisee)}
+      <div class="sr-reste" id="sr-sup" data-dep="${contratDep}" data-rec="${contratRec}"></div>`;
+  }else{
+    const mercredi=semaine===3;
+    const matin=(s?.peri_matin_min||0)+(s?.peri_matin_np_min||0),soir=(s?.peri_soir_min||0)+(s?.peri_soir_np_min||0);
+    const ligne=(id,lib,v,np)=>`<div class="sr-2">${champSR(lib+' (minutes)',`<input type="number" inputmode="numeric" min="0" step="15" id="${id}" value="${v||''}">`)}
+      ${champSR('Prévu ?',`<select id="${id}-type"><option value="prevu">Prévu</option><option value="non_prevu" ${np?'selected':''}>Non prévu</option></select>`)}</div>`;
+    html+=(mercredi?'<div class="sr-note">Mercredi : pas de périscolaire.</div>'
+        :ligne('sr-matin','Matin',matin,s?.peri_matin_np_min>0)+ligne('sr-soir','Soir',soir,s?.peri_soir_np_min>0))
+      +interrupteurSR('sr-cantine','Cantine',s?.cantine)+interrupteurSR('sr-centre','Centre de loisirs',s?.centre_loisir)
+      +interrupteurSR('sr-absent','Absence',s?.absence_autorisee);
+  }
+  return html+boutonSR('famille');
+}
+function boutonSR(onglet){
+  return canEdit(onglet)?'<button type="button" class="btn btn-p sr-ok" id="sr-enregistrer">✅ Enregistrer</button>'
+    :'<div class="sr-note">Votre compte est en lecture seule sur cette page.</div>';
+}
+
+function renderSaisie(){
+  if(!ongletsSaisie().length)return'';
+  const e=etatSR();
+  const corps=e.onglet==='loyer'?srLoyerHtml(e):e.onglet==='meuble'?srResaHtml(e):srEnfantHtml(e);
+  return`<div class="sr">
+    ${pillesSR(ongletsSaisie().map(o=>[o[0],o[1]]),e.onglet,'data-sr-onglet')}
+    ${e.message?`<div class="sr-fait">✓ ${escSig(e.message)}</div>`:''}
+    ${corps}
+    <button type="button" class="sr-lien" onclick="${PAGE_COMPLETE[e.onglet]}">Voir le tableau complet →</button>
+  </div>`;
+}
+
+let srEnCours=false; // un second appui pendant l'enregistrement créerait une ligne en double
+async function enregistrerSR(){
+  if(srEnCours)return;
+  srEnCours=true;
+  const bouton=document.getElementById('sr-enregistrer');
+  if(bouton){bouton.disabled=true;bouton.textContent='⏳ Enregistrement…';}
+  try{
+    if(etatSR().onglet==='meuble')await enregistrerResaSR();else await enregistrerLigneSR();
+  }catch(err){alert('Erreur : '+err.message);}
+  finally{srEnCours=false;if(S.view==='saisie')render();}
+}
+async function enregistrerLigneSR(){
+  const e=etatSR(),cle=cleSR(e),lu=e.lu[cle];
+  const v=id=>document.getElementById(id)?.value||'',coche=id=>!!document.getElementById(id)?.checked;
+  // relecture juste avant d'écrire : si la ligne a changé ailleurs, on la montre au lieu de l'écraser
+  const actuelle=await ligneEnBase(cle);
+  if(empreinte(actuelle)!==empreinte(lu.ligne)){
+    rangerLigne(cle,actuelle);e.lu[cle]={ligne:actuelle};e.message=null;
+    alert('Cette ligne a été modifiée entre-temps. Elle est réaffichée : vérifiez puis enregistrez de nouveau.');
+    return;
+  }
+  const p=actuelle;
+  let table,rec,t=null,envoyer=false;
+  if(e.onglet==='loyer'){
+    table='rent_payments';
+    t=S.tenants.find(x=>x.id===e.tenantId);
+    const part=parseFloat(v('sr-part'))||0,caf=parseFloat(v('sr-caf'))||0;
+    if(!p&&!part&&!caf&&!confirm('Aucun montant saisi. Noter « rien reçu » pour ce mois ?'))return;
+    rec={locataire_part:part,caf,date_loc:v('sr-date')||null,date_caf:v('sr-date-caf')||null,paye:coche('sr-solde'),commentaire:v('sr-comm')||null};
+    // le loyer noté sur une ligne existante, sa remise et ses notes ne sont pas touchés
+    if(!p)Object.assign(rec,{tenant_id:t.id,mois:MOIS_SAISIE[e.mois0],mois_num:e.mois0+1,annee:e.annee,
+      loyer:centimes(montantDuMois(t,e.annee,e.mois0).du+(parseFloat(t.dette)||0)),quittance_envoyee:false});
+    envoyer=coche('sr-mail')&&part+caf>0;
+  }else{
+    table=e.onglet+'_saisies';
+    const[annee,mois,jour]=e.jour.split('-').map(Number);
+    const base={enfant_id:e.enfant[e.onglet],annee,mois,jour};
+    if(e.onglet==='creche'){
+      const sup=document.getElementById('sr-sup');
+      rec={...base,depose_anticipee:v('sr-dep')||null,recuperation_tardive:v('sr-rec')||null,
+        arrivee_tardive:v('sr-arr')||null,depart_anticipe:v('sr-parti')||null,absence_autorisee:coche('sr-absent'),
+        heure_contrat_dep:sup.dataset.dep,heure_contrat_rec:sup.dataset.rec,
+        minutes_sup:minutesSupCreche(v('sr-dep'),v('sr-rec'),sup.dataset.dep,sup.dataset.rec)};
+    }else{
+      rec={...base,...colonnesEcole({mercredi:new Date(e.jour+'T12:00:00').getDay()===3,centre:coche('sr-centre'),absent:coche('sr-absent'),
+        cantine:coche('sr-cantine'),matin:v('sr-matin'),soir:v('sr-soir'),typeMatin:v('sr-matin-type'),typeSoir:v('sr-soir-type')})};
+    }
+  }
+  const req=p?sb.from(table).update(rec).eq('id',p.id):sb.from(table).insert(rec);
+  const{data,error}=await req.select().single();
+  if(error)throw new Error(error.message);
+  const ligne={...(p||{}),...rec,...(data||{})};
+  rangerLigne(cle,ligne);e.lu[cle]={ligne};
+  e.message='Enregistré à '+new Date().toLocaleTimeString('fr-FR',{hour:'2-digit',minute:'2-digit'});
+  if(envoyer){
+    const mois=MOIS_SAISIE[e.mois0];
+    const recu=(ligne.locataire_part||0)+(ligne.caf||0);
+    const reste=centimes(Math.max(0,montantDuMois(t,e.annee,e.mois0).du-(ligne.remise||0))+(parseFloat(t.dette)||0)-recu);
+    const texte=ligne.paye?ligne.commentaire||'':'[Règlement partiel — Solde restant : '+eurosSR(reste)+']'+(ligne.commentaire?' '+ligne.commentaire:'');
+    try{await autoSendQuittance(t,ligne,mois,e.annee,texte,!ligne.paye);}
+    catch(err){alert('Enregistré, mais l’e-mail n’est pas parti : '+err.message);}
+  }
+}
+function saisieResaChoisie(){
+  const v=id=>document.getElementById(id)?.value||'';
+  return{source:etatSR().source||null,adultes:parseInt(v('sr-adultes'))||1,menage:parseFloat(v('sr-menage'))||0,
+    prestataire:!!document.getElementById('sr-presta')?.checked,montant:parseFloat(v('sr-montant'))||0};
+}
+async function enregistrerResaSR(){
+  const e=etatSR(),r=S.reservations.find(x=>x.id===e.resaId);
+  if(!r)return;
+  const saisi=saisieResaChoisie();
+  saisi.source=saisi.source||r.source||'airbnb';
+  if(saisi.source!==(r.source||'airbnb')&&!saisi.montant)return alert('Vous changez de plateforme : indiquez aussi le montant.');
+  const u=colonnesReservation(r,saisi);
+  const{error}=await sb.from('reservations').update(u).eq('id',r.id);
+  if(error)throw new Error(error.message);
+  Object.assign(r,u);e.source=null;
+  e.message='Réservation du '+jjmm(r.date_arrivee)+' enregistrée';
+}
+
+// Ce qui se recalcule pendant qu'on tape
+function recalculerSR(){
+  const e=etatSR(),val=id=>parseFloat(document.getElementById(id)?.value)||0;
+  const reste=document.getElementById('sr-reste');
+  if(reste){
+    const manque=centimes((parseFloat(reste.dataset.attendu)||0)-val('sr-part')-val('sr-caf'));
+    reste.textContent=manque>0.01?'Reste à recevoir : '+eurosSR(manque):manque<-0.01?'Trop-perçu : '+eurosSR(-manque):'Le mois est couvert';
+    reste.classList.toggle('manque',manque>0.01);
+    const solde=document.getElementById('sr-solde');
+    if(solde&&e.soldeAuto){const attendu=parseFloat(reste.dataset.attendu)||0;solde.checked=val('sr-part')+val('sr-caf')>=attendu*0.99&&val('sr-part')+val('sr-caf')>0;}
+  }
+  const sup=document.getElementById('sr-sup');
+  if(sup){
+    const m=minutesSupCreche(document.getElementById('sr-dep').value,document.getElementById('sr-rec').value,sup.dataset.dep,sup.dataset.rec);
+    sup.textContent='Contrat '+sup.dataset.dep+' – '+sup.dataset.rec+(m?' · '+m+' minutes en plus':'');
+    sup.classList.toggle('manque',m>0);
+  }
+  const calcul=document.getElementById('sr-calcul');
+  if(calcul){
+    const r=(S.reservations||[]).find(x=>x.id===e.resaId);
+    const saisi=saisieResaChoisie();saisi.source=saisi.source||r?.source||'airbnb';
+    const u=r&&colonnesReservation(r,saisi);
+    calcul.textContent=!u||u.montant_total==null||saisi.source==='airbnb'?'':saisi.source==='booking'
+      ?'Commission '+eurosSR(u.frais_resa)+' · taxe de séjour '+eurosSR(u.taxe_sejour)+' · nuits '+eurosSR(u.montant_nuits)
+      :'Taxe de séjour '+eurosSR(u.taxe_sejour)+' · total client '+eurosSR(u.montant_total);
+  }
+}
+function lierSaisie(){
+  if(S.view!=='saisie')return;
+  const e=etatSR(),$=s=>document.querySelectorAll(s);
+  const changer=(maj,garderMessage)=>{Object.assign(e,maj);if(!garderMessage)e.message=null;render();};
+  // à chaque changement de personne ou de date, la ligne est relue
+  const relire=maj=>{Object.assign(e,maj);const c=cleSR(e);if(c)delete e.lu[c];e.message=null;render();};
+  $('[data-sr-onglet]').forEach(b=>b.onclick=()=>relire({onglet:b.dataset.srOnglet,resaId:null,source:null}));
+  const loc=document.getElementById('sr-loc');if(loc)loc.onchange=()=>relire({tenantId:loc.value});
+  const mois=document.getElementById('sr-mois');if(mois)mois.onchange=()=>relire({mois0:Number(mois.value)});
+  const annee=document.getElementById('sr-annee');if(annee)annee.onchange=()=>relire({annee:Number(annee.value)});
+  $('[data-sr-jour]').forEach(b=>b.onclick=()=>{const d=new Date(e.jour+'T12:00:00');d.setDate(d.getDate()+Number(b.dataset.srJour));relire({jour:isoLocal(d)});});
+  const jour=document.getElementById('sr-date-jour');if(jour)jour.onchange=()=>{if(jour.value)relire({jour:jour.value});};
+  $('[data-sr-enfant]').forEach(b=>b.onclick=()=>relire({enfant:{...e.enfant,[e.onglet]:b.dataset.srEnfant}}));
+  $('[data-sr-relire]').forEach(b=>b.onclick=()=>relire({}));
+  $('[data-sr-resa]').forEach(b=>b.onclick=()=>changer({resaId:e.resaId===b.dataset.srResa?null:b.dataset.srResa,source:null}));
+  $('[data-sr-source]').forEach(b=>b.onclick=()=>changer({source:b.dataset.srSource}));
+  $('[data-sr-plus]').forEach(b=>b.onclick=()=>changer({toutesResas:true},true));
+  $('[data-sr-tout]').forEach(b=>b.onclick=()=>{
+    const attendu=parseFloat(b.dataset.srTout)||0,caf=parseFloat(document.getElementById('sr-caf')?.value)||0;
+    document.getElementById('sr-part').value=centimes(Math.max(0,attendu-caf))||'';
+    const date=document.getElementById('sr-date');if(!date.value)date.value=isoLocal(new Date());
+    e.soldeAuto=true;recalculerSR();
+  });
+  $('[data-sr-caf]').forEach(b=>b.onclick=()=>{
+    document.getElementById('sr-caf').value=b.dataset.srCaf;
+    const date=document.getElementById('sr-date-caf');if(!date.value)date.value=isoLocal(new Date());
+    e.soldeAuto=true;recalculerSR();
+  });
+  ['sr-part','sr-caf'].forEach(id=>{const el=document.getElementById(id);if(el)el.oninput=()=>{e.soldeAuto=true;recalculerSR();};});
+  const solde=document.getElementById('sr-solde');if(solde)solde.onchange=()=>{e.soldeAuto=false;};
+  ['sr-dep','sr-rec','sr-adultes','sr-menage','sr-montant'].forEach(id=>{const el=document.getElementById(id);if(el)el.oninput=recalculerSR;});
+  const ok=document.getElementById('sr-enregistrer');if(ok)ok.onclick=enregistrerSR;
+  e.soldeAuto=false;
+  recalculerSR();
+  const cle=cleSR(e);
+  if(cle&&!e.lu[cle])chargerLigneSR(cle);
+}
+
 function renderApp(){
-  const navs = navItems();
+  const navs = menuModele();
   const views = {
     mobile_home: renderAccueil(),
+    saisie: S.view==='saisie'?renderSaisie():'',
     workorders: renderWorkOrders(),
     chantiers: renderChantiers(),
     tools: renderTools(),
@@ -3093,7 +3929,7 @@ function renderApp(){
     users: isAdmin()?`<button class="btn btn-p" id="btn-add-user">+ Utilisateur</button>`:'',
     asset_detail: `<button class="btn" id="btn-back">← Retour</button>${canEdit()?`<button class="btn btn-p" id="btn-add-wo-asset" style="margin-left:6px">+ Bon de travaux</button>`:''}`
   };
-  const titles = {mobile_home:'Aujourd’hui',assets:'Équipements',tasks:'Échéances',workorders:'Bons de travaux',chantiers:'Chantiers',tools:'Inventaire outils',consommables:'Inventaire consommables',rangements:'Gestion des rangements',etiquettes:'Étiquettes & QR Code',loans:"Prêts d'outils",vehicles:'Mes véhicules',locatif:'Gestion locative',compteurs:'Compteurs & Relevés',finances:'Coûts & Revenus',factures:'Factures & Rapprochement',factures:'Gestion des factures',topology:'Topologie des biens',maintenance:"Gammes d'entretien",users:'Utilisateurs',famille:'Suivi famille',settings:'Paramètres',
+  const titles = {mobile_home:'Aujourd’hui',saisie:'Saisie rapide',assets:'Équipements',tasks:'Échéances',workorders:'Bons de travaux',chantiers:'Chantiers',tools:'Inventaire outils',consommables:'Inventaire consommables',rangements:'Gestion des rangements',etiquettes:'Étiquettes & QR Code',loans:"Prêts d'outils",vehicles:'Mes véhicules',locatif:'Gestion locative',compteurs:'Compteurs & Relevés',finances:'Coûts & Revenus',factures:'Factures & Rapprochement',factures:'Gestion des factures',topology:'Topologie des biens',maintenance:"Gammes d'entretien",users:'Utilisateurs',famille:'Suivi famille',settings:'Paramètres',
     bien_savadur:'Bien — SAVADUR',bien_perso:'Bien — Perso',
     locatif_savadur:'Gestion locative — SAVADUR',locatif_perso:'Gestion locative — Perso',
     compteurs_savadur:'Compteurs & Relevés — SAVADUR',compteurs_perso:'Compteurs & Relevés — Perso',
@@ -3110,16 +3946,13 @@ function renderApp(){
         <div style="font-size:11px;color:var(--text3);margin-top:2px">${S.currentUser.name}</div>
         <span class="badge ${S.currentUser.role==='admin'?'bgreen':S.currentUser.role==='technicien'?'bamber':'bblue'}" style="margin-top:3px">${S.currentUser.role}</span>
       </div>
-      ${navs.map(g=>g.items.length===0?'':
-        `<div class="nav-section">
-          <div class="nav-label">${g.group}</div>
-          ${g.items.map(i=>`<div class="nav-item ${S.view===i.id?'active':''}" data-nav="${i.id}">
-            <span style="font-size:14px;width:16px;text-align:center">${i.icon}</span>
-            <span style="flex:1">${i.label}</span>
-            ${i.badge?`<span class="badge bred">${i.badge}</span>`:''}
-          </div>`).join('')}
-        </div>`
-      ).join('')}
+      <div class="nav-section">
+        ${navs.entrees.map(e=>`<div class="nav-item menu-entree ${e.actif?'active':''}" data-nav="${e.cible}">
+          <span style="font-size:17px;width:22px;text-align:center">${e.icone}</span>
+          <span style="flex:1">${e.nom}</span>
+          ${e.badge?`<span class="badge bred">${e.badge}</span>`:''}
+        </div>`).join('')}
+      </div>
       <div style="margin-top:auto;padding:10px 14px;border-top:0.5px solid var(--border)">
         <button class="btn" style="width:100%;font-size:11px" id="btn-logout">Déconnexion</button>
       </div>
@@ -3130,8 +3963,10 @@ function renderApp(){
           <svg viewBox="0 0 24 24"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
         </div>
         <h1>${titles[S.view]||''}</h1>
-        <div style="margin-left:auto">${topBtns[S.view]||''}</div>
+        <button type="button" class="btn btn-chercher" id="btn-chercher" title="Rechercher (Ctrl+K)" aria-label="Rechercher">🔍<span> Rechercher</span></button>
+        <div>${topBtns[S.view]||''}</div>
       </div>
+      ${sousMenuHtml(navs)}
       <div class="content">${views[S.view]||''}</div>
     </div>
     <div class="sidebar-overlay" id="sidebar-overlay"></div>
@@ -3421,6 +4256,7 @@ function renderWorkOrders(){
         ${w.by_user?`<span style="font-size:11px;color:var(--text3)">Par : ${w.by_user}</span>`:''}
         ${canEdit()?`<button class="btn btn-sm" data-add-wo-doc="${w.id}" style="margin-left:auto">📎 Joindre</button>`:''}
         <button class="btn btn-sm" data-view-wo="${w.id}">👁 Consulter</button>
+        ${isAdmin()&&w.status!=='done'?`<button class="btn btn-sm" data-devis-demande="${w.id}">📨 Devis</button>`:''}
         ${(canEdit()||isAdmin())?`<button class="btn btn-sm" data-edit-wo="${w.id}">✎ Modifier</button>`:''}
         ${canEdit()&&(w.checklist||[]).length>0?`<button class="btn btn-sm" data-checklist-wo="${w.id}">📋 Check-list</button>`:''}
         ${canEdit()&&w.status==='open'?`<button class="btn btn-sm btn-p" data-close-wo="${w.id}">✓ Terminer</button>`:''}
@@ -4741,6 +5577,8 @@ function aujourdhuiLignes(){
   const compteDe=t=>dubailFilter(t.logement||'')?'savadur':'perso';
   const ou=t=>String(t.logement||'').split(' — ').slice(1).join(' — ')||t.logement||''; // « 3ème gauche »
 
+  parcoursAujourdhui(ajoute);
+
   // Loyers et assurances : mêmes locataires que l'onglet Dettes (actifs)
   const locataires=(S.tenants||[]).filter(t=>t.actif!==false&&vueAutorisee('locatif_'+compteDe(t)));
   const aPointer={savadur:[],perso:[]},sansDate={savadur:[],perso:[]};
@@ -4894,14 +5732,14 @@ function renderAccueil(){
     <div class="auj-cols">
       <div class="auj-saisir">
         <div class="auj-tuiles">
-          ${tuile('locatif','#1D9E75','💰','Saisie loyer',"S.view='locatif';S.locatifTab='loyers';render()")}
+          ${tuile('locatif','#1D9E75','💰','Saisie loyer',"ouvrirSaisie('loyer')")}
           ${tuile('factures','#D35400','📸','Facture photo',"S.modal={type:'add-facture'};render()")}
           ${tuile('vehicles','#C0392B','⛽','Plein',"S.modal={type:'add-vehicule-releve',quickPlein:true};render()")}
-          ${tuile('famille','#F39C12','🍼','Crèche',"S.view='famille';S.familleTab='creche';render()")}
-          ${tuile('famille','#E74C3C','🏫','École',"S.view='famille';S.familleTab='ecole';render()")}
+          ${tuile('famille','#F39C12','🍼','Crèche',"ouvrirSaisie('creche')")}
+          ${tuile('famille','#E74C3C','🏫','École',"ouvrirSaisie('ecole')")}
           ${tuile('workorders','#2C3E50','📋','Bons de travaux',"S.view='workorders';render()")}
           ${tuile('compteurs','#185FA5','💧','Relevé compteur',"S.view='compteurs';render()")}
-          ${tuile('reservations','#9B59B6','🏠','Location meublée',"S.view='reservations';render()")}
+          ${tuile('reservations','#9B59B6','🏠','Location meublée',"ouvrirSaisie('meuble')")}
           ${tuile('locatif','#8E44AD','🔑','Baux & états des lieux','S.fieldMode=true;render()')}
           ${tuile('tools','#7F8C8D','🔧','Prêt outil',"S.view='tools';render()")}
         </div>
@@ -5140,6 +5978,160 @@ const CHAMPS_CHECKLIST={
   depart:[['conge_recu','Congé reçu le','date'],['fin_preavis','Fin du préavis','date'],['edl','État des lieux le','date'],['cles','Date des clés','date']],
   arrivee:[['garantie','Garantie choisie','text'],['loyer','Loyer + charges (€)','text'],['cles','Date des clés','date']],
 };
+// ── Parcours : les cases se cochent d'apres ce qui est deja dans l'application ──
+// Rien n'est ecrit dans la check-list : le calcul est refait a chaque affichage.
+// Une regle renvoie {ok:'preuve'}, {info:'a savoir'} ou rien (case a cocher a la main).
+const aDesValeurs=o=>Object.entries(o||{}).some(([k,v])=>!/_num$|label/.test(k)&&v!==''&&v!=null&&Number(v)!==0);
+function contexteChecklist(c){
+  const t=(S.tenants||[]).find(x=>x.id===c.tenant_id)||locatairesDuLogement(c.logement).find(x=>x.nom===c.locataire)||null;
+  const type=c.type==='depart'?'sortie':'entree';
+  const edl=t?(S.logementEdl||[]).filter(e=>e.tenant_id===t.id&&e.type===type).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')))[0]||null:null;
+  const demandes=t?(S.signatures||[]).filter(x=>x.tenant_id===t.id&&!x.annule_le):[];
+  // dernier envoi d'un type d'acte : signe quand tous ses signataires ont signe
+  const acteSigne=(acte,reference)=>{
+    const liste=demandes.filter(x=>x.nature==='acte'&&x.type_acte===acte&&(!reference||x.reference_id===reference));
+    const lot=liste.filter(x=>x.lot===liste[0]?.lot);
+    if(!lot.length||!lot.every(x=>x.signe_le&&!mentionARelire(x)))return '';
+    return dateLabel(lot.map(x=>x.signe_le).sort().pop());
+  };
+  const edlSigne=()=>{
+    const aDistance=edl&&acteSigne('edl',edl.id)||(type==='entree'?acteSigne('edl'):'');
+    if(aDistance)return 'Signé à distance le '+aDistance;
+    return edl?.sig_bailleur&&edl?.sig_locataire?'Signé sur place le '+dateLabel(edl.date):'';
+  };
+  return{c,t,edl,demandes,acteSigne,edlSigne};
+}
+const nbPhotosEdl=e=>Object.values(e?.data||{}).reduce((n,v)=>n+(v?.photos?.length||0),0);
+const loyerDuMois=(t,date)=>{
+  const d=new Date(date),mois=['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'][d.getMonth()];
+  return{mois:mois.toLowerCase(),paiement:(S.rentPayments||[]).find(p=>p.tenant_id===t.id&&p.mois===mois&&p.annee===d.getFullYear())};
+};
+function diagnosticsEnRegle(logement,erpRecent){
+  const etats=logementDiagStatus(logement);
+  const manque=etats.filter(e=>e.missing||e.expired).map(e=>e.label);
+  const erp=etats.find(e=>e.key==='erp')?.doc;
+  if(erpRecent&&erp&&(Date.now()-new Date(erp.date||0))>183*86400000)manque.push('ERP de plus de 6 mois');
+  return manque.length?{info:'Manque ou périmé : '+manque.join(', ')}:{ok:'Diagnostics du logement valides'};
+}
+const REGLES_CHECKLIST={
+  depart:{
+    'Date de sortie notée dans la fiche, en laissant « Actif : Oui »':({t})=>t?.date_sortie?{ok:'Sortie le '+dateLabel(t.date_sortie)}:{faire:'fiche'},
+    'Diagnostics vérifiés, périmés commandés':({c})=>diagnosticsEnRegle(c.logement,false),
+    'État des lieux de sortie, avec photos de tout ce qui a changé':({edl})=>edl?{ok:'Établi le '+dateLabel(edl.date)+' · '+nbPhotosEdl(edl)+' photo(s)'}:{faire:'edl'},
+    'Index eau, électricité, gaz':({edl})=>aDesValeurs(edl?.compteurs)?{ok:'Relevés dans l’état des lieux'}:null,
+    'Toutes les clés et badges rendus et comptés':({edl})=>aDesValeurs(edl?.cles)?{ok:'Comptés dans l’état des lieux'}:null,
+    'Signatures (sur place ou à distance)':x=>x.edlSigne()?{ok:x.edlSigne()}:x.edl?{faire:'signer'}:null,
+    'Dernier loyer saisi au prorata, quittance envoyée':({t})=>{
+      if(!t?.date_sortie)return null;
+      const{mois,paiement}=loyerDuMois(t,t.date_sortie);
+      if(!paiement)return{info:'Loyer de '+mois+' non saisi',faire:'loyers'};
+      return paiement.quittance_envoyee?{ok:'Loyer de '+mois+' saisi, quittance envoyée'}:{info:'Loyer de '+mois+' saisi, quittance non envoyée',faire:'loyers'};
+    },
+    'Charges régularisées, dettes vérifiées':({t})=>{
+      if(!t)return null;
+      const du=calcDetteLigne(t,null,null,false).detteFinale;
+      return du>0.01?{info:'Reste dû aujourd’hui : '+du.toFixed(2).replace('.',',')+' €'}:{info:'Aucune dette à ce jour ; charges à vérifier'};
+    },
+    'Départ validé (icône porte)':({t})=>t&&t.actif===false?{ok:'Locataire sorti'}:null,
+    'Décompte envoyé, dépôt de garantie viré, virement rattaché dans Relevé bancaire':({t})=>t?.caution_remboursee_date?{ok:'Dépôt rendu le '+dateLabel(t.caution_remboursee_date)}:null,
+  },
+  arrivee:{
+    'Garantie décidée : assurance, caution ou Visale':({c})=>c.infos?.garantie?{ok:c.infos.garantie}:null,
+    'Fiche créée (Bien › Historique › + Nouveau locataire), mail personnel saisi':({t})=>t?(t.email?{ok:t.nom+' · '+t.email}:{info:'Mail non saisi',faire:'fiche'}):null,
+    'Pièces justificatives rangées':({t})=>t?((t.identite_photos||[]).length?{ok:t.identite_photos.length+' pièce(s) dans la fiche'}:{faire:'documents'}):null,
+    'Diagnostics valides, ERP de moins de 6 mois':({c})=>diagnosticsEnRegle(c.logement,true),
+    'Bail signé par tous':x=>{
+      const quand=x.acteSigne('bail');
+      if(quand)return{ok:'Signé à distance le '+quand};
+      const b=x.t?.bail_data;
+      if(b?.sig_locataire&&b?.sig_bailleur)return{ok:'Signé sur place'};
+      return x.t?{faire:'bail'}:null;
+    },
+    'Caution signée (mention relue) ou assurance acceptée ou visa Visale':x=>x.acteSigne('caution')?{ok:'Caution signée le '+x.acteSigne('caution')}:null,
+    'Attestation d’assurance habitation':({t})=>{
+      if(!t?.assurance_url)return t?{faire:'documents'}:null;
+      return t.assurance_fin&&t.assurance_fin<new Date().toLocaleDateString('sv')?{info:'Attestation échue le '+dateLabel(t.assurance_fin)}:{ok:'Attestation dans la fiche'};
+    },
+    'Dépôt de garantie et 1er loyer reçus':({t})=>{
+      if(!t?.date_entree)return null;
+      const{mois,paiement}=loyerDuMois(t,t.date_entree);
+      return{info:paiement?'Loyer de '+mois+' saisi ; dépôt à vérifier':'Loyer de '+mois+' pas encore saisi',faire:paiement?null:'loyers'};
+    },
+    'Diagnostics signés pour réception':({demandes})=>{
+      const lu=demandes.find(x=>x.nature==='lecture'&&x.signe_le&&x.role==='locataire');
+      return lu?{ok:'Signés le '+dateLabel(lu.signe_le)}:null;
+    },
+    'État des lieux d’entrée avec photos':({edl,acteSigne})=>{
+      if(edl&&(nbPhotosEdl(edl)||edl.pdf_url))return{ok:'Établi le '+dateLabel(edl.date)+(nbPhotosEdl(edl)?' · '+nbPhotosEdl(edl)+' photo(s)':'')};
+      if(acteSigne('edl'))return{ok:'État des lieux signé le '+acteSigne('edl')};
+      return edl?{info:'Établi sans photo',faire:'edl'}:{faire:'edl'};
+    },
+    'Index des compteurs':({edl})=>aDesValeurs(edl?.compteurs)?{ok:'Relevés dans l’état des lieux'}:null,
+    'Radiateurs essayés pièce par pièce':({edl})=>{
+      const r=edl?.data?._radiateurs;
+      if(!r||!(edl.structure||[]).every(p=>r[p.key]?.etat))return null;
+      const nonEssayes=Object.values(r).filter(v=>v.etat==='non_essaye').length;
+      return nonEssayes?{info:nonEssayes+' radiateur(s) non essayé(s) : à tester au 1er mois de chauffe'}:{ok:'Renseignés dans l’état des lieux'};
+    },
+    'Clés remises et comptées':({edl})=>aDesValeurs(edl?.cles)?{ok:'Comptées dans l’état des lieux'}:null,
+    'Signatures':x=>x.edlSigne()?{ok:x.edlSigne()}:x.edl?{faire:'signer'}:null,
+    'Échéance d’assurance saisie dans la fiche':({t})=>t?.assurance_fin?{ok:'Jusqu’au '+dateLabel(t.assurance_fin)}:t?{faire:'fiche'}:null,
+    'Défauts sous 10 jours traités ; chauffage au 1er mois de chauffe':({demandes})=>{
+      const d=demandes.find(x=>x.nature==='constats'&&x.depose_le);
+      return d?{info:d.traite_le?'Défauts traités le '+dateLabel(d.traite_le)+' ; reste le chauffage':'Défauts reçus : à examiner'}:null;
+    },
+  },
+};
+function etatsChecklist(c){
+  const contexte=contexteChecklist(c);
+  return Object.fromEntries((c.points||[]).map(p=>{
+    const regle=REGLES_CHECKLIST[c.type]?.[p.t];
+    let r=null;
+    try{r=regle?regle(contexte):null;}catch(e){console.warn('Case automatique :',p.t,e);}
+    return[p.id,r||{}];
+  }));
+}
+const pointFait=(p,etat)=>p.fait||!!etat?.ok;
+const LIBELLE_FAIRE={fiche:'Fiche',edl:'État des lieux',bail:'Bail',signer:'Faire signer',documents:'Documents',loyers:'Loyers'};
+function faireEtape(quoi,c){
+  const t=contexteChecklist(c).t;
+  if(!t)return alert('Choisissez d’abord le locataire en haut de la check-list.');
+  if(quoi==='fiche'){S.modal={type:'edit-tenant',tenant:t};return render();}
+  if(quoi==='bail')return openBailFormFor(t);
+  if(quoi==='edl')return c.type==='depart'?openEdlSortieFor(t):openEdlEntreeFor(t);
+  if(quoi==='signer'){S.modal={type:'signature-form',tenant:t,docs:documentsASigner(t),gens:signatairesProposes(t)};return render();}
+  if(quoi==='documents'){S.modal={type:'field-documents',tenant:t};return render();}
+  allerPage('locatif_'+(dubailFilter(t.logement)?'savadur':'perso'));S.locatifTab='loyers';render();
+}
+// La quittance de depot envoyee coche la case des parcours d'arrivee en cours.
+function noterQuittanceDepot(t){
+  (S.checklists||[]).filter(c=>c.type==='arrivee'&&!c.terminee_le&&c.tenant_id===t.id).forEach(c=>{
+    modifierChecklist(c.id,d=>{const p=d.points.find(x=>x.t==='Quittance de dépôt envoyée');if(p&&!p.fait){p.fait=true;p.le=new Date().toISOString();}});
+  });
+}
+// Parcours a suivre ou a ouvrir, pour l'ecran « Aujourd'hui ».
+function parcoursAujourdhui(ajoute){
+  if(!isAdmin())return;
+  const jour=n=>new Date(Date.now()+n*86400000).toLocaleDateString('sv');
+  const compte=l=>dubailFilter(l)?'savadur':'perso';
+  const ouverts=(S.checklists||[]).filter(c=>!c.terminee_le&&vueAutorisee('dossiers_'+compte(c.logement)));
+  ouverts.forEach(c=>{
+    const etats=etatsChecklist(c),reste=(c.points||[]).filter(p=>!pointFait(p,etats[p.id]));
+    ajoute(false,compte(c.logement),'🔑',NOM_CHECKLIST[c.type]+' '+(c.locataire||'à préciser')+' : '+(reste.length?reste.length+' étape(s) restante(s)':'tout est fait'),
+      reste.length?'Prochaine : '+reste[0].t:'À marquer terminée','Ouvrir','data-cl-ouvrir="'+c.id+'"');
+  });
+  (S.tenants||[]).filter(t=>t.actif!==false&&vueAutorisee('dossiers_'+compte(t.logement||''))).forEach(t=>{
+    const logement=[...logementsGmao(true),...logementsGmao(false)].find(l=>memeLogement(l,t.logement||''));
+    if(!logement)return;
+    [['arrivee',t.date_entree,'Entrée'],['depart',t.date_sortie,'Départ']].forEach(([type,date,mot])=>{
+      const d=String(date||'').slice(0,10);
+      if(!d||d<jour(-15)||d>jour(90))return;
+      if((S.checklists||[]).some(c=>c.type===type&&(c.tenant_id===t.id||(memeLogement(c.logement,logement)&&c.locataire===t.nom))))return;
+      ajoute(false,compte(t.logement),'🔑',mot+' de '+t.nom+' le '+dateLabel(d),'Aucun parcours ouvert','Ouvrir le parcours',
+        'data-cl-nouvelle="'+type+'" data-cl-lieu="'+escSig(logement)+'" data-cl-qui="'+t.id+'"');
+    });
+  });
+}
 async function chargerChecklists(){
   const r=await sb.from('logement_checklists').select('*').order('cree_le',{ascending:false});
   S.checklists=r.error?[]:(r.data||[]);
@@ -5147,7 +6139,10 @@ async function chargerChecklists(){
 }
 const locatairesDuLogement=l=>(S.tenants||[]).filter(t=>{const a=normBienSep(t.logement).toLowerCase(),b=normBienSep(l).toLowerCase();return a===b||a.startsWith(b+' - ');});
 const photosChecklist=c=>[...(c.photos||[]),...(c.points||[]).flatMap(p=>p.photos||[])];
-const avancementChecklist=c=>(c.points||[]).filter(p=>p.fait).length+' / '+(c.points||[]).length+' cases cochées · '+photosChecklist(c).length+' photo(s)';
+function avancementChecklist(c){
+  const etats=etatsChecklist(c);
+  return (c.points||[]).filter(p=>pointFait(p,etats[p.id])).length+' / '+(c.points||[]).length+' étapes faites · '+photosChecklist(c).length+' photo(s)';
+}
 function ligneChecklistHtml(c,avecLogement){
   return `<div class="row" style="cursor:pointer" data-cl-ouvrir="${c.id}">
     <span class="badge ${c.type==='depart'?'bamber':'bblue'}">${NOM_CHECKLIST[c.type]}</span>
@@ -5193,20 +6188,23 @@ function photosPointHtml(photos,point){
     <button type="button" data-cl-photo-suppr="${escSig(ph.path)}" data-cl-point-ref="${point}" title="Supprimer la photo" style="position:absolute;top:-7px;right:-7px;width:22px;height:22px;border-radius:50%;border:0;background:var(--red);color:#fff;font-size:13px;line-height:20px;cursor:pointer;padding:0">×</button>
   </div>`).join('')}</div>`;
 }
-function pointChecklistHtml(p){
+function pointChecklistHtml(p,etat){
+  const auto=!!etat?.ok;
   return `<div data-cl-point="${p.id}" style="padding:9px 0;border-bottom:0.5px solid var(--border)">
     <div style="display:flex;gap:10px;align-items:flex-start">
-      <label style="display:flex;gap:10px;align-items:flex-start;flex:1;cursor:pointer;font-size:13px">
-        <input type="checkbox" data-cl-case="${p.id}" ${p.fait?'checked':''} style="width:20px;height:20px;flex:0 0 auto;margin:0">
-        <span>${escSig(p.t)}${p.fait&&p.le?`<span style="display:block;font-size:11px;color:var(--green-text)">Fait le ${dateLabel(p.le)}</span>`:''}</span>
+      <label style="display:flex;gap:10px;align-items:flex-start;flex:1;cursor:${auto?'default':'pointer'};font-size:13px">
+        <input type="checkbox" data-cl-case="${p.id}" ${p.fait||auto?'checked':''} ${auto?'disabled':''} style="width:20px;height:20px;flex:0 0 auto;margin:0">
+        <span>${escSig(p.t)}${auto?`<span style="display:block;font-size:11px;color:var(--green-text)">Automatique · ${escSig(etat.ok)}</span>`
+          :p.fait&&p.le?`<span style="display:block;font-size:11px;color:var(--green-text)">Fait le ${dateLabel(p.le)}</span>`:''}${!auto&&!p.fait&&etat?.info?`<span style="display:block;font-size:11px;color:var(--amber)">${escSig(etat.info)}</span>`:''}</span>
       </label>
+      ${!auto&&!p.fait&&etat?.faire?`<button type="button" class="btn btn-sm" data-cl-faire="${etat.faire}">${LIBELLE_FAIRE[etat.faire]}</button>`:''}
       <button type="button" class="btn btn-sm" data-cl-photo="${p.id}" title="Ajouter des photos">📷</button>
     </div>
     ${photosPointHtml(p.photos,p.id)}
   </div>`;
 }
 function checklistHtml(c){
-  const infos=c.infos||{};
+  const infos=c.infos||{},etats=etatsChecklist(c);
   let groupe='';
   return `<div style="max-width:720px" data-cl="${c.id}">
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
@@ -5223,7 +6221,7 @@ function checklistHtml(c){
     </div>
     <div class="card" style="margin-bottom:12px">
       <div id="cl-avancement" style="font-size:12px;color:var(--text2)">${avancementChecklist(c)}</div>
-      ${(c.points||[]).map(p=>{const titre=p.g!==groupe?`<div class="sec" style="margin:14px 0 2px">${escSig(groupe=p.g)}</div>`:'';return titre+pointChecklistHtml(p);}).join('')}
+      ${(c.points||[]).map(p=>{const titre=p.g!==groupe?`<div class="sec" style="margin:14px 0 2px">${escSig(groupe=p.g)}</div>`:'';return titre+pointChecklistHtml(p,etats[p.id]);}).join('')}
     </div>
     <div class="card" style="margin-bottom:12px">
       <div class="sec">Autres photos et remarques</div>
@@ -5281,7 +6279,7 @@ function majPointChecklist(id,point){
   if(!c||S.checklistId!==id)return;
   if(point){
     const el=document.querySelector('[data-cl-point="'+point+'"]'),p=c.points.find(x=>x.id===point);
-    if(el&&p)el.outerHTML=pointChecklistHtml(p);
+    if(el&&p)el.outerHTML=pointChecklistHtml(p,etatsChecklist(c)[p.id]);
   }else{
     const el=document.getElementById('cl-photos-general');
     if(el)el.innerHTML=photosPointHtml(c.photos,'');
@@ -5331,14 +6329,16 @@ async function ouvrirChecklist(id){
   S.docsOnglet='checklists';S.checklistId=id;
   render();
 }
-async function creerChecklist(type,logement){
+async function creerChecklist(type,logement,qui){
   if(!isAdmin())return;
   const enCours=(S.checklists||[]).some(c=>c.type===type&&!c.terminee_le&&memeLogement(c.logement,logement));
   if(enCours&&!confirm('Une check-list '+NOM_CHECKLIST[type].toLowerCase()+' est déjà en cours pour ce logement. En créer une autre ?'))return;
-  const parti=type==='depart'?locatairesDuLogement(logement).find(t=>t.actif!==false):null;
+  const presents=locatairesDuLogement(logement).filter(t=>t.actif!==false);
+  const recents=presents.filter(t=>t.date_entree&&String(t.date_entree).slice(0,10)>=new Date(Date.now()-30*86400000).toLocaleDateString('sv'));
+  const parti=(qui&&S.tenants.find(t=>t.id===qui))||(type==='depart'?presents[0]:recents.length===1?recents[0]:null);
   const points=MODELE_CHECKLIST[type].flatMap(([g,liste],i)=>liste.map((t,j)=>({id:'p'+i+'_'+j,g,t,fait:false,le:null,photos:[]})));
   const{data,error}=await sb.from('logement_checklists').insert({logement,type,tenant_id:parti?.id||null,locataire:parti?.nom||'',
-    infos:parti?.date_sortie?{fin_preavis:parti.date_sortie}:{},points}).select().single();
+    infos:type==='depart'&&parti?.date_sortie?{fin_preavis:parti.date_sortie}:{},points}).select().single();
   if(error){alert('Création impossible : '+error.message);return;}
   await ouvrirChecklist(data.id);
 }
@@ -5362,7 +6362,7 @@ function bindChecklists(cle){
   document.querySelectorAll('[data-cl-nouvelle]').forEach(el=>el.onclick=()=>{
     const logement=el.dataset.clLieu||(logementsGmao(cle==='savadur').includes(S.checklistLogement)?S.checklistLogement:'');
     if(!logement){alert('Choisissez d’abord le logement.');return;}
-    creerChecklist(el.dataset.clNouvelle,logement);
+    creerChecklist(el.dataset.clNouvelle,logement,el.dataset.clQui);
   });
   const racine=document.querySelector('[data-cl]');
   if(!racine)return;
@@ -5385,7 +6385,8 @@ function bindChecklists(cle){
       majPointChecklist(id,point);
     }else if(el.dataset.clChamp){
       const nom=el.dataset.clChamp,valeur=el.value;
-      modifierChecklist(id,d=>poser(d,nom,valeur));
+      const fait=modifierChecklist(id,d=>poser(d,nom,valeur));
+      if(nom==='locataire'||nom==='garantie')fait.then(ok=>{if(ok&&S.checklistId===id)render();});
     }else if(el===choix){
       const fichiers=[...el.files],point=el.dataset.point;
       el.value='';
@@ -5396,6 +6397,7 @@ function bindChecklists(cle){
     const el=ev.target.closest('button');
     if(!el)return;
     if('clRetour' in el.dataset){S.checklistId=null;render();}
+    else if('clFaire' in el.dataset){const c=S.checklists.find(x=>x.id===id);await fileChecklist;faireEtape(el.dataset.clFaire,c);}
     else if('clPhoto' in el.dataset){choix.dataset.point=el.dataset.clPhoto;choix.click();}
     else if('clPhotoSuppr' in el.dataset){
       if(!confirm('Supprimer définitivement cette photo ?'))return;
@@ -7195,11 +8197,7 @@ function renderFinances(){
   function meubleNetRevenue(room){
     const resas=(S.reservations||[]).filter(r=>!resaInactive(r)&&r.montant_total&&r.room===room&&revYears.some(y=>(r.date_arrivee||'').startsWith(String(y))));
     return resas.reduce((total,r)=>{
-      const src=r.source||'lodgify';
-      const net=src==='airbnb'?(r.montant_total||0)-(r.frais_menage||0)
-        :src==='booking'?(r.montant_total||0)-(r.taxe_sejour||0)-(r.frais_resa||0)-(r.frais_menage||0)
-        :(r.montant_nuits||0);
-      return total+net+(r.menage_prestataire!==false?(r.frais_menage||0):0);
+      return total+netReservation(r)+(r.menage_prestataire!==false?(r.frais_menage||0):0);
     },0);
   }
   // Revenu géré par une agence pour un bien (revenus_geres.bien est un texte
@@ -7456,12 +8454,7 @@ function renderFinances(){
         const resas=(S.reservations||[]).filter(function(r){
           return !resaInactive(r)&&r.montant_total&&(year===0||(r.date_arrivee||'').startsWith(String(year)));
         });
-        function revenusNets(r){
-          const src=r.source||'lodgify';
-          if(src==='airbnb') return (r.montant_total||0)-(r.frais_menage||0);
-          if(src==='booking') return (r.montant_total||0)-(r.taxe_sejour||0)-(r.frais_resa||0)-(r.frais_menage||0);
-          return r.montant_nuits||0; // lodgify
-        }
+        const revenusNets=netReservation;
         function meubleTable(room,label){
           const items=resas.filter(function(r){return r.room===room;});
           if(!items.length) return '';
@@ -9201,7 +10194,7 @@ function renderModal(){
     </div>
     ${locationLabel?`<div style="font-size:12px;color:var(--blue);margin-bottom:6px">📍 ${locationLabel}</div>`:''}
     ${asset?`<div style="font-size:12px;color:var(--text2);margin-bottom:6px">🔧 ${asset.name}</div>`:''}
-    ${w.description?`<div style="font-size:13px;color:var(--text2);margin-bottom:10px">${w.description}</div>`:''}
+    ${w.description?`<div style="font-size:13px;color:var(--text2);margin-bottom:10px;white-space:pre-line">${w.description}</div>`:''}
     <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:12px;margin-bottom:10px">
       <div><span style="color:var(--text2)">Date :</span> <b>${dateLabel(w.date)}</b></div>
       ${w.cost>0?`<div><span style="color:var(--text2)">Coût :</span> <b>${parseFloat(w.cost).toFixed(2)} €</b></div>`:''}
@@ -9226,6 +10219,7 @@ function renderModal(){
     ${(w.journal||[]).length>0?`<div style="font-size:12px;font-weight:500;color:var(--text2);margin:10px 0 6px">📋 Journal (${w.journal.length})</div>
       ${w.journal.slice().reverse().map(e=>`<div style="background:var(--bg2);border-radius:var(--radius);padding:6px 8px;margin-bottom:4px;font-size:11px"><span style="color:var(--text2)">${e.date}</span>${e.by?` — ${e.by}`:''}<div style="margin-top:2px;color:var(--text)">${(e.note||'').replace(/(https?:\/\/\S+)/g,'<a href="$1" target="_blank" rel="noopener" style="color:var(--blue)">Lien</a>')}</div></div>`).join('')}`:''}
     <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px">
+      ${isAdmin()&&w.status!=='done'?`<button type="button" class="btn" data-devis-demande="${w.id}">📨 Demander un devis</button>`:''}
       ${(canEdit()||isAdmin())?`<button type="button" class="btn btn-p" data-consult-to-edit="${w.id}">✎ Modifier</button>`:''}
       <button type="button" class="btn" id="mc2">Fermer</button>
     </div>`;
@@ -10471,6 +11465,9 @@ function renderModal(){
     <div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn" id="mc2">Fermer</button><button type="button" class="btn btn-p" id="btn-constats-envoyer">✉️ Envoyer le lien</button></div>`;
   }
 
+  if(m.type==='devis-artisan')html=mhd('📨 Demande de devis')+devisArtisanHtml(m);
+  if(m.type==='travaux-reserves')html=mhd('🔧 Travaux à prévoir — '+escSig(m.tenant.nom))+travauxReservesHtml(m);
+
   if(m.type==='constats-examen'){
     const t=m.tenant,s=m.demande,items=s.constats?.items||[],repondu=!!s.traite_le;
     html=`${mhd('📷 Défauts signalés — '+escSig(s.nom))}
@@ -10949,7 +11946,7 @@ function renderModal(){
     <div style="border:0.5px solid var(--border2);border-radius:var(--radius);padding:12px;margin-bottom:12px">
       <div class="sec" style="margin-bottom:10px">🏦 Virement locataire</div>
       <div class="g2c">
-        <div class="form-group"><label>Montant reçu (€)</label><input id="m-sl-loc" type="number" step="0.01" value="${p.remise>0?(p.locataire_part||0):(p.locataire_part||p.loyer||0)}" placeholder="0.00"></div>
+        <div class="form-group"><label>Montant reçu (€)</label><input id="m-sl-loc" type="number" step="0.01" value="${p.paye&&!(p.locataire_part>0)&&!(p.caf>0)&&!(p.remise>0)?(p.loyer||0):(p.locataire_part||0)}" placeholder="0.00"></div>
         <div class="form-group"><label>Date de réception</label><input id="m-sl-date" type="date" value="${p.date_loc||''}"></div>
       </div>
     </div>
@@ -11946,7 +12943,7 @@ async function saveModal(){
     const isComm=t.type_bail==='commercial';
     const loyerRef=t.loyer_ref||0;
     const chargesRef=t.charges||0;
-    const base=isComm?(loyerRef+chargesRef)*1.2:(loyerRef+chargesRef);
+    const base=montantDuMois(t,m.annee,moisNum-1).du;
     const detteAnt=parseFloat(q('m-sl-dette-ant')?.value)||0;
     const loyerAttendu=Math.round((base+detteAnt)*100)/100;
     const totalPaye=Math.round((locPart+cafPart)*100)/100;
@@ -14144,6 +15141,9 @@ function doExportRng(){
 }
 
 function bindAll(){
+  // sur telephone, la page ouverte reste visible dans le sous-menu
+  const choisi=document.querySelector('.sous-menu .sous-page.on');
+  if(choisi){const barre=choisi.parentElement,depasse=choisi.offsetLeft+choisi.offsetWidth+14-barre.clientWidth;if(depasse>0)barre.scrollLeft=depasse;}
   const q = id => document.getElementById(id);
   const btnSync=document.getElementById('btn-sync-lodgify');
   if(btnSync)btnSync.onclick=async()=>{
@@ -14232,7 +15232,8 @@ function bindAll(){
   bindDocsLocataires();
   const btnExportRng=document.getElementById('btn-export-rng');
   if(btnExportRng)btnExportRng.onclick=exportRangementsExcel;
-  document.querySelectorAll('[data-nav]').forEach(el=>el.onclick=()=>{S.view=el.dataset.nav;S.selectedAsset=null;S.filter={cat:'all',search:''};if(!['topology','bien_savadur','bien_perso'].includes(el.dataset.nav)){S.topoState.zoneId=null;S.topoState.subZoneId=null;S.topoState.tradeId=null;}if(el.dataset.nav==='factures_savadur')S.factTab='savadur';if(el.dataset.nav==='factures_perso')S.factTab='perso';if(el.dataset.nav==='finances_savadur')S.finFactCpte='savadur';if(el.dataset.nav==='finances_perso')S.finFactCpte='perso';render();});
+  document.querySelectorAll('[data-nav]').forEach(el=>el.onclick=()=>allerPage(el.dataset.nav));
+  if(document.getElementById('btn-chercher'))document.getElementById('btn-chercher').onclick=ouvrirRecherche;
   document.querySelectorAll('[data-auj]').forEach(el=>el.onclick=()=>aujAller(el.dataset.auj));
   document.querySelectorAll('[data-auj-compte]').forEach(el=>el.onclick=()=>{S.aujCompte=el.dataset.aujCompte;render();});
   document.querySelectorAll('.auj-plus-tard').forEach(el=>el.ontoggle=()=>{S.aujPlusTard=el.open;});
@@ -14571,6 +15572,8 @@ function bindAll(){
     if(isAdmin()){await Promise.all([chargerSignatures(),relireDocumentsLocataire(t)]);if(S.modal?.type==='field-documents'&&S.modal.tenant===t)render();}
   });
   lierSignatures();
+  lierTravaux();
+  lierSaisie();
   const btnEmailBail=document.getElementById('btn-email-bail');
   if(btnEmailBail)btnEmailBail.onclick=()=>sendBailEmail(S.modal.tenant);
   const btnEmailEdl=document.getElementById('btn-email-edl');
@@ -14586,7 +15589,7 @@ function bindAll(){
     const dateReglement=new Date().toLocaleDateString('fr-FR');
     btnSendCaution.disabled=true;btnSendCaution.textContent='⏳ Génération...';
     try{
-      await sendCautionRecu(t,montant,dateReglement);
+      if(await sendCautionRecu(t,montant,dateReglement))noterQuittanceDepot(t);
     }catch(e){alert('Erreur : '+e.message);}
     finally{btnSendCaution.disabled=false;btnSendCaution.textContent='🧾 Quittance de dépôt de garantie';}
   };
@@ -16299,7 +17302,6 @@ function bindAll(){
     const y=S.familleYear||new Date().getFullYear();
     const mo=(S.familleMonth!=null?S.familleMonth:new Date().getMonth())+1;
     const daysInM=new Date(y,mo,0).getDate();
-    function toMinL(t){if(!t)return null;const[h,m2]=t.split(':').map(Number);return h*60+m2;}
     const updates=[];
     for(let d=1;d<=daysInM;d++){
       const dow=new Date(y,mo-1,d).getDay();
@@ -16316,10 +17318,7 @@ function bindAll(){
         (contDep&&contDep!=='09:00')||(contRec&&contRec!=='16:30');
       if(!hasData&&!existing)continue;
       // Calc minutes sup (arrondi quart sup)
-      let minSup=0;
-      const depCM=toMinL(contDep||'09:00'),recCM=toMinL(contRec||'16:30');
-      if(depAntic){const d2=depCM-toMinL(depAntic);if(d2>0)minSup+=Math.ceil(d2/15)*15;}
-      if(recTard){const d2=toMinL(recTard)-recCM;if(d2>0)minSup+=Math.ceil(d2/15)*15;}
+      const minSup=minutesSupCreche(depAntic,recTard,contDep,contRec);
       const rec={enfant_id:enf.id,annee:y,mois:mo,jour:d,
         depose_anticipee:depAntic||null,recuperation_tardive:recTard||null,
         heure_contrat_dep:contDep||null,heure_contrat_rec:contRec||null,
@@ -16490,16 +17489,8 @@ function bindAll(){
       const existing=S.ecoleSaisies.find(s=>s.enfant_id===enf.id&&s.annee===y&&s.mois===mo&&s.jour===d);
       const hasData=isCentre||isAbsent||durMat>0||durSoir>0||cantine;
       if(!hasData&&!existing)continue;
-      const durMatQ=Math.ceil(durMat/15)*15;
-      const durSoirQ=Math.ceil(durSoir/15)*15;
       const rec={enfant_id:enf.id,annee:y,mois:mo,jour:d,
-        peri_matin_dep:null,peri_matin_fin:null,peri_soir_dep:null,peri_soir_fin:null,
-        peri_matin_min:typeMat==='prevu'?durMatQ:0,
-        peri_soir_min:typeSoir==='prevu'?durSoirQ:0,
-        peri_matin_np_min:typeMat==='non_prevu'?durMatQ:0,
-        peri_soir_np_min:typeSoir==='non_prevu'?durSoirQ:0,
-        type_peri:'prevu',cantine:!isAbsent&&cantine,
-        centre_loisir:isCentre,absence_autorisee:isAbsent};
+        ...colonnesEcole({mercredi:isMerD,centre:isCentre,absent:isAbsent,cantine,matin:durMat,soir:durSoir,typeMatin:typeMat,typeSoir})};
       if(existing){
         const{error}=await sb.from('ecole_saisies').update(rec).eq('id',existing.id);
         if(error)errors.push(error.message);else Object.assign(existing,rec);
@@ -18096,11 +19087,9 @@ const quickNav=urlParams.get("quick");
 if(quickNav){
   const navMap={compteur:"compteurs",loyer:"locatif",creche:"famille",ecole:"famille",
     travaux:"workorders",outil:"tools",resa:"reservations"};
-  if(navMap[quickNav]){
-    S.view=navMap[quickNav];
-    if(quickNav==="creche")S.familleTab="creche";
-    if(quickNav==="ecole")S.familleTab="ecole";
-  }
+  const rapide={loyer:"loyer",resa:"meuble",meuble:"meuble",creche:"creche",ecole:"ecole"}[quickNav];
+  if(rapide){S.view="saisie";S.sr=null;etatSR().onglet=rapide;}
+  else if(navMap[quickNav])S.view=navMap[quickNav];
   // Raccourcis PWA "Facture (photo)" et "Plein carburant" (voir manifest.json) :
   // ouvrent directement le modal correspondant par-dessus l'accueil mobile,
   // meme mecanique que S.view ci-dessus mais pour une action plutot qu'un onglet.
