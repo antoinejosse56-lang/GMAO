@@ -631,6 +631,7 @@ async function logVehiculeReleveFromWo(assetId,woId,valeur,date){
   const{data,error}=await sb.from('vehicule_releves').insert(rec).select().single();
   if(error){console.warn('Relevé véhicule non enregistré :',error.message);return;}
   S.vehiculeReleves=[data,...(S.vehiculeReleves||[])];
+  gammeKmVerifier(assetId);
 }
 function joursDansMois(annee,moisIdx0){return new Date(annee,moisIdx0+1,0).getDate();}
 function prorataLoyerInfo(tenant,annee,moisIdx0){
@@ -2569,6 +2570,9 @@ async function validerGamme(mt,opts){
     const nd=new Date();nd.setDate(nd.getDate()+mt.period_days);
     nextDue=nd.toISOString().split('T')[0];upd.next_due=nextDue;
   }
+  // Gamme au kilometrage : le prochain passage se calcule depuis le dernier releve du compteur
+  const kmNow=gammeKmActuel(mt.asset_id);
+  if(mt.period_km&&kmNow!=null){upd.last_km=Math.round(kmNow);upd.next_km=upd.last_km+mt.period_km;}
   const{error}=await sb.from('maintenance_templates').update(upd).eq('id',mt.id);
   if(error){alert('Erreur : '+error.message);return null;}
   Object.assign(mt,upd);
@@ -2576,7 +2580,7 @@ async function validerGamme(mt,opts){
   if(mt.asset_id){
     const asset=S.assets.find(a=>a.id===mt.asset_id);
     if(asset){
-      const h={id:'x'+Math.random().toString(36).slice(2,9),type:'Entretien',date:today,desc:mt.name+(mt.description?' — '+mt.description:'')+(note?' ('+note+')':''),cost:0,by};
+      const h={id:'x'+Math.random().toString(36).slice(2,9),type:'Entretien',date:today,desc:mt.name+(kmNow!=null?' ('+Math.round(kmNow).toLocaleString('fr-FR')+' km)':'')+(mt.description&&!mt.period_km?' — '+mt.description:'')+(note?' ('+note+')':''),cost:0,by};
       asset.history=[...(asset.history||[]),h];
       await sb.from('assets').update({history:asset.history}).eq('id',asset.id);
     }
@@ -2601,7 +2605,24 @@ async function validerGamme(mt,opts){
   // BT suivant (gamme periodique)
   let next=null;
   if(nextDue)next=await ensureGammeOpenBt(mt,done?.id);
-  return {nextDue,done,next};
+  return {nextDue,nextKm:upd.next_km||null,done,next};
+}
+// Dernier kilometrage releve d'un vehicule (le plus grand releve en km), null s'il n'y en a pas
+function gammeKmActuel(assetId){
+  if(!assetId)return null;
+  const km=(S.vehiculeReleves||[]).filter(v=>v.asset_id===assetId&&(v.unite||'km')==='km'&&v.valeur!=null).map(v=>+v.valeur);
+  return km.length?Math.max(...km):null;
+}
+// Le serveur cree tout seul le bon de travaux d'une gamme au kilometrage quand le compteur approche
+// (declencheur sur vehicule_releves) ; ici on le redemande et on recharge les bons pour les voir tout de suite.
+async function gammeKmVerifier(assetId){
+  if(!assetId||!(S.maintenanceTemplates||[]).some(m=>m.asset_id===assetId&&m.next_km))return;
+  try{
+    await sb.rpc('gamme_km_verifier',{p_asset:assetId});
+    const ids=S.maintenanceTemplates.filter(m=>m.asset_id===assetId).map(m=>m.id);
+    const{data}=await sb.from('work_orders').select('*').in('gamme_id',ids);
+    (data||[]).forEach(w=>{const i=S.workOrders.findIndex(x=>x.id===w.id);if(i>=0)S.workOrders[i]=w;else S.workOrders.push(w);});
+  }catch(e){console.warn('Gamme km :',e&&e.message);}
 }
 
 // BT de gamme coche comme fait dans Google Tasks (liste "GMAO Pro" d'Antoine ou de Pauline) : sync_gamme_calendar.py
@@ -10125,7 +10146,7 @@ function renderMaintenance(){
   const sorted = S.maintenanceTemplates.slice().sort((a,b)=>{
     const da = a.type==='periodic'?a.next_due:a.due_date;
     const db = b.type==='periodic'?b.next_due:b.due_date;
-    return new Date(da)-new Date(db);
+    return (da?new Date(da).getTime():8.64e15)-(db?new Date(db).getTime():8.64e15);
   });
   return `<div class="g2">
     ${sorted.map(mt=>{
@@ -10140,13 +10161,14 @@ function renderMaintenance(){
             <div style="font-size:11px;color:var(--text2)">${[mt.bien,mt.zone_nom,mt.sub_nom].filter(Boolean).join(' › ')||asset?.name||'—'}</div>
             ${asset?`<div style="font-size:10px;color:var(--text2)">🔧 ${asset.name}</div>`:''}
           </div>
-          <span class="badge ${mt.type==='periodic'?'bteal':'bpurple'}">${mt.type==='periodic'?`/${mt.period_days}j`:'Date fixe'}</span>
+          <span class="badge ${mt.type==='periodic'?'bteal':'bpurple'}">${mt.type==='periodic'?[mt.period_km?`/${Number(mt.period_km).toLocaleString('fr-FR')} km`:'',mt.period_days?`/${mt.period_days}j`:''].filter(Boolean).join(' ou '):'Date fixe'}</span>
         </div>
         <div style="font-size:12px;color:var(--text2);margin-bottom:8px">${mt.description||''}</div>
         <div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;border-top:0.5px solid var(--border);padding-top:8px">
-          <span style="color:var(--text2)">Échéance : ${dateLabel(d)}</span>
+          <span style="color:var(--text2)">Échéance : ${d?dateLabel(d):'au compteur'}</span>
           ${days!==null?`<span class="badge ${days<0?'bred':days<=14?'bamber':'bgreen'}">${days<0?`${-days}j retard`:`${days}j`}</span>`:''}
         </div>
+        ${mt.next_km?(()=>{const kmA=gammeKmActuel(mt.asset_id);const reste=kmA!=null?mt.next_km-kmA:null;return `<div style="display:flex;align-items:center;justify-content:space-between;font-size:11px;margin-top:4px"><span style="color:var(--text2)">Au compteur : ${Number(mt.next_km).toLocaleString('fr-FR')} km${kmA!=null?` (actuel ${Math.round(kmA).toLocaleString('fr-FR')} km)`:''}</span>${reste!==null?`<span class="badge ${reste<0?'bred':reste<=(mt.alert_km||1000)?'bamber':'bgreen'}">${reste<0?`${Math.round(-reste).toLocaleString('fr-FR')} km de retard`:`${Math.round(reste).toLocaleString('fr-FR')} km`}</span>`:''}</div>`;})():''}
         ${mt.type==='periodic'?`<div style="font-size:11px;color:var(--text3);margin-top:3px">Dernière : ${dateLabel(mt.last_done)}</div>`:''}
         ${user?`<div style="font-size:11px;color:var(--text3)">Assigné : ${user.name}</div>`:''}
         <div style="display:flex;gap:6px;margin-top:8px;align-items:center;flex-wrap:wrap">
@@ -11297,6 +11319,17 @@ function renderModal(){
       <div class="form-group"><label>Dernière réalisation</label><input id="m-mlast" type="date" value="${mt.last_done||''}"></div>
     </div>`:''}
     <div class="form-group"><label>Prochaine échéance</label><input id="m-mnext" type="date" value="${mt.next_due||mt.due_date||''}"></div>
+    <div style="background:var(--bg2);padding:10px;border-radius:var(--radius);margin-bottom:10px">
+      <div style="font-size:11px;color:var(--text2);margin-bottom:6px">🚗 Au kilométrage (véhicules) : le bon de travaux sort quand le compteur approche de l'échéance. Laisser vide pour une gamme à la date seulement.</div>
+      <div class="g2c">
+        <div class="form-group"><label>Tous les (km)</label><input id="m-mperiodkm" type="number" min="0" value="${mt.period_km||''}"></div>
+        <div class="form-group"><label>Dernière fois à (km)</label><input id="m-mlastkm" type="number" min="0" value="${mt.last_km||''}"></div>
+      </div>
+      <div class="g2c">
+        <div class="form-group"><label>Prochaine échéance (km)</label><input id="m-mnextkm" type="number" min="0" value="${mt.next_km||''}"></div>
+        <div class="form-group"><label>Prévenir avant (km)</label><input id="m-malertkm" type="number" min="0" value="${mt.alert_km||1000}"></div>
+      </div>
+    </div>
     <div class="form-group"><label>🔔 M'alerter par email</label>
       <div style="display:flex;align-items:center;gap:8px;margin-top:4px">
         <input type="checkbox" id="m-mtalert-on" ${mt.alert_days?'checked':''} onchange="document.getElementById('m-mtalert-wrap').style.display=this.checked?'flex':'none'">
@@ -11323,6 +11356,14 @@ function renderModal(){
       <div class="form-group"><label>Dernière réalisation</label><input id="m-mlast" type="date"></div>
     </div></div>
     <div id="mt-d" style="display:none"><div class="form-group"><label>Date d'échéance *</label><input id="m-mdue" type="date"></div></div>
+    <div style="background:var(--bg2);padding:10px;border-radius:var(--radius);margin-bottom:10px">
+      <div style="font-size:11px;color:var(--text2);margin-bottom:6px">🚗 Au kilométrage (véhicules, gamme périodique) : le bon de travaux sort quand le compteur approche. Laisser vide pour une gamme à la date seulement ; la périodicité en jours peut alors rester vide.</div>
+      <div class="g2c">
+        <div class="form-group"><label>Tous les (km)</label><input id="m-mperiodkm" type="number" min="0" placeholder="15000"></div>
+        <div class="form-group"><label>Dernière fois à (km)</label><input id="m-mlastkm" type="number" min="0"></div>
+      </div>
+      <div class="form-group"><label>Prévenir avant (km)</label><input id="m-malertkm" type="number" min="0" value="1000"></div>
+    </div>
     <div class="g2c">
       <div class="form-group"><label>Priorité</label><select id="m-mprio"><option value="low">Basse</option><option value="medium" selected>Moyenne</option><option value="high">Haute</option></select></div>
       <div class="form-group"><label>Assigné à</label><select id="m-muser">${S.users.map(u=>`<option value="${u.id}">${u.name}</option>`).join('')}</select></div>
@@ -12868,7 +12909,13 @@ async function saveModal(){
       last_done:q('m-mlast')?.value||mt.last_done,
       next_due:q('m-mnext')?.value||mt.next_due,
       alert_days:q('m-mtalert-on')?.checked?(parseInt(q('m-mtalert-days')?.value)||30):null,
+      period_km:parseInt(q('m-mperiodkm')?.value)||null,
+      last_km:parseInt(q('m-mlastkm')?.value)||null,
+      next_km:parseInt(q('m-mnextkm')?.value)||null,
+      alert_km:parseInt(q('m-malertkm')?.value)||1000,
     };
+    // Dernier km + periodicite saisis sans prochaine echeance : on la calcule
+    if(rec.period_km&&rec.last_km&&!rec.next_km)rec.next_km=rec.last_km+rec.period_km;
     const {error}=await sb.from('maintenance_templates').update(rec).eq('id',mt.id);
     if(error){alert('Erreur : '+error.message);return;}
     Object.assign(mt,rec);
@@ -12881,18 +12928,21 @@ async function saveModal(){
       const r=await sb.from('work_orders').update(u).eq('id',woOuvert.id);
       if(!r.error)Object.assign(woOuvert,u);
     }else await ensureGammeOpenBt(mt);
+    await gammeKmVerifier(mt.asset_id);
   }
 
   if(m.type==='add-mt'){
     const nom=q('m-mn')?.value.trim();if(!nom)return alert('Nom requis');
     const assetId=q('m-ma')?.value||null;
     const type=q('m-mtype')?.value||'periodic';
-    const period=parseInt(q('m-mperiod')?.value)||30;
+    const periodKm=parseInt(q('m-mperiodkm')?.value)||null;
+    const lastKm=parseInt(q('m-mlastkm')?.value)||null;
+    const period=parseInt(q('m-mperiod')?.value)||(periodKm?null:30);
     const lastDone=q('m-mlast')?.value||null;
     const [zoneId,zoneName]=(q('m-mzone')?.value||'').split('|');
     const [subId,subName]=(q('m-msub')?.value||'').split('|');
     let nextDue=null;
-    if(type==='periodic'&&lastDone){const d=new Date(lastDone);d.setDate(d.getDate()+period);nextDue=d.toISOString().slice(0,10);}
+    if(type==='periodic'&&lastDone&&period){const d=new Date(lastDone);d.setDate(d.getDate()+period);nextDue=d.toISOString().slice(0,10);}
     else if(type==='date'){nextDue=q('m-mdue')?.value||null;}
     const rec={
       name:nom,asset_id:assetId,bien:q('m-mbien')?.value||null,
@@ -12902,10 +12952,13 @@ async function saveModal(){
       priority:q('m-mprio')?.value||'medium',assigned_to:q('m-muser')?.value||null,
       auto_bt:true,bt_category:q('m-mbtcat')?.value||null,
       alert_days:q('m-mtalert-on')?.checked?(parseInt(q('m-mtalert-days')?.value)||30):null,
+      period_km:type==='periodic'?periodKm:null,last_km:type==='periodic'?lastKm:null,
+      next_km:type==='periodic'&&periodKm&&lastKm?lastKm+periodKm:null,
+      alert_km:parseInt(q('m-malertkm')?.value)||1000,
     };
     const {data,error}=await sb.from('maintenance_templates').insert(rec).select().single();
     if(error){alert('Erreur : '+error.message);return;}
-    if(data){S.maintenanceTemplates.push(data);await ensureGammeOpenBt(data);}
+    if(data){S.maintenanceTemplates.push(data);await ensureGammeOpenBt(data);await gammeKmVerifier(data.asset_id);}
   }
 
   if(m.type==='add-tool'){
@@ -13285,6 +13338,7 @@ async function saveModal(){
     const{data,error}=await sb.from('vehicule_releves').insert(rec).select().single();
     if(error){alert('Erreur : '+error.message);return;}
     S.vehiculeReleves=[data,...(S.vehiculeReleves||[])];
+    gammeKmVerifier(assetId);
   }
 
   if(m.type==='add-chantier'||m.type==='edit-chantier'){
@@ -17155,7 +17209,7 @@ function bindAll(){
     const mt=S.maintenanceTemplates.find(x=>x.id===el.dataset.doneMt);if(!mt)return;
     const r=await validerGamme(mt);
     if(!r)return;
-    alert('✓ Gamme réalisée.'+(r.next?' Prochain bon de travaux créé pour le '+new Date(r.nextDue).toLocaleDateString('fr-FR')+'.':(r.nextDue?'':' Bon de travaux terminé.')));
+    alert('✓ Gamme réalisée.'+(r.next?' Prochain bon de travaux créé pour le '+new Date(r.nextDue).toLocaleDateString('fr-FR')+'.':(r.nextDue?'':' Bon de travaux terminé.'))+(r.nextKm?' Prochain passage au compteur : '+r.nextKm.toLocaleString('fr-FR')+' km (le bon sortira quand le compteur approchera).':''));
     render();
   });
   document.querySelectorAll('[data-del-mt]').forEach(el=>el.onclick=async()=>{
