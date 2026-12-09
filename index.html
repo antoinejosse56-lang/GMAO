@@ -4131,9 +4131,12 @@ async function aPrevoirRetirer(assetId,itemId){
   return true;
 }
 function renderAssetDetail(a){
-  const woList = S.workOrders.filter(w=>w.asset_id===a.id);
+  // Les plus recents en haut (documents comme bons) ; a date egale, le dernier ajoute d'abord
+  const woList = S.workOrders.filter(w=>w.asset_id===a.id)
+    .sort((w1,w2)=>String(w2.date||'').localeCompare(String(w1.date||''))||String(w2.created_at||'').localeCompare(String(w1.created_at||'')));
   const sb = a.status==='ok'?'bgreen':a.status==='attention'?'bamber':'bred';
-  const docs = a.documents||[];
+  const docs = (a.documents||[]).map((d,i)=>[d,i])
+    .sort((x,y)=>String(y[0].date||'').localeCompare(String(x[0].date||''))||(y[1]-x[1])).map(x=>x[0]);
   // L'historique combine les interventions saisies a la main (a.history, rarement
   // rempli) et les bons de travaux termines lies a cet equipement - sans quoi
   // l'onglet Historique reste vide indefiniment meme quand des BT ont ete faits.
@@ -7540,7 +7543,7 @@ function renderFactures(){
       if(va.length>0&&!isFactureInVisibleScope(f,va))return false;
     }
     return true;
-  }).sort((a,b)=>new Date(b.date)-new Date(a.date));
+  }).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||''))||String(b.created_at||'').localeCompare(String(a.created_at||'')));
 
   const totalTTC = facts.reduce((s,f)=>s+parseFloat(f.montant_ttc||0),0);
   const nonRappr = facts.filter(f=>!estPaye(f)).length;
