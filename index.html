@@ -1050,6 +1050,13 @@ function bienDiagStatusAll(bienStr){
   });
 }
 function dateLabel(d){if(!d)return '—';return new Date(d).toLocaleDateString('fr-FR');}
+// Documents rattaches a un artisan (bien_documents.fournisseur_id) : attestation
+// decennale, assurance... Le fichier reste classe avec le bien ; ceci n'est qu'un lien.
+function frDocsHtml(fr){
+  const docs=(S.bienDocuments||[]).filter(d=>d.fournisseur_id===fr.id);
+  if(!docs.length)return '';
+  return `<div class="fgsub" style="margin-top:3px">${docs.map(d=>`<a href="${d.document_url||'#'}" target="_blank" style="color:var(--blue);text-decoration:none" title="${(d.bien||'').replace(/"/g,'&quot;')}">📄 ${d.type||'Document'}${d.date?' ('+dateLabel(d.date)+')':''}${d.bien?' · '+d.bien:''}</a>`).join('<br>')}</div>`;
+}
 // Normalise le separateur d'un chemin "bien" pour comparaison : le champ
 // logement d'un locataire utilise un tiret cadratin (—) alors que le chemin
 // topologique (bienStr) utilise un tiret simple (" - ") - meme physique,
@@ -7471,6 +7478,7 @@ function renderFactures(){
         <div class="fg">
           <div class="fgs">${fr.nom} ${fr.type?`<span class="badge bblue" style="font-size:9px">${fr.type}</span>`:''}</div>
           <div class="fgsub">${[fr.corps_metier,fr.telephone,fr.email].filter(Boolean).join(' · ')||'—'}</div>
+          ${frDocsHtml(fr)}
         </div>
         ${isAdmin()?`<button class="btn btn-sm" data-edit-fournisseur="${fr.id}">✎</button>`:''}
         ${isAdmin()?`<button class="btn btn-d btn-sm" data-del-fournisseur="${fr.id}" style="margin-left:4px">✕</button>`:''}
@@ -8968,7 +8976,7 @@ function renderSalaireTab(tabBar){
     const isSel=sel&&f.id===sel.id;
     return '<div class="tree-row '+(isSel?'selected':'')+'" data-salaire-open="'+f.id+'" style="cursor:pointer;padding:9px 10px">'
       +'<div style="flex:1"><div style="font-size:13px;font-weight:600">'+f.periode+'</div>'
-      +'<div style="font-size:11px;color:var(--text2)">Brut '+fmtE(d.salaire_brut)+' · Net '+fmtE(d.net_paye)+'</div></div>'
+      +'<div style="font-size:11px;color:var(--text2)">Brut '+fmtE(d.salaire_brut)+' · Net '+(d.net_paye==null?'—':fmtE(d.net_paye))+'</div></div>'
       +'</div>';
   }).join('')||'<div style="padding:16px;text-align:center;color:var(--text2);font-size:12px">Aucune fiche pour '+year+'.</div>';
 
@@ -9018,7 +9026,7 @@ function renderSalaireHistorique(d,fmtE){
         +'<text x="'+(cx+bw/2+1)+'" y="'+(yOf(c.a.net_imposable)-4)+'" text-anchor="middle" font-size="9" fill="var(--text2)">'+Math.round(c.a.net_imposable/1000)+' k</text>';
     }
     svg+='<text x="'+cx+'" y="'+(y0+15)+'" text-anchor="middle" font-size="11" font-weight="600" fill="var(--text)">'+c.annee+'</text>';
-    if(c.a&&c.a.partiel)svg+='<text x="'+cx+'" y="'+(y0+27)+'" text-anchor="middle" font-size="9" fill="var(--text2)">'+(c.a.mois||'')+' mois</text>';
+    if(c.a&&c.a.partiel)svg+='<text x="'+cx+'" y="'+(y0+27)+'" text-anchor="middle" font-size="9" fill="var(--text2)">'+(c.a.mois?c.a.mois+' mois':'partiel')+'</text>';
   });
   svg+='</svg>';
   // évolution du brut entre années consécutives disponibles (2026 partiel : exclu)
@@ -9084,7 +9092,7 @@ function renderSalaireDetail(d,fmtE){
           +'<div style="font-size:11px;color:var(--text2)">Brut</div><div style="font-weight:600">'+fmtE(d.salaire_brut)+'</div>'
         +'</div>'
         +'<div style="text-align:right">'
-          +'<div style="font-size:11px;color:var(--text2)">Net payé</div><div style="font-weight:700;color:var(--green)">'+fmtE(d.net_paye)+'</div>'
+          +'<div style="font-size:11px;color:var(--text2)">Net payé</div><div style="font-weight:700;color:var(--green)">'+(d.net_paye==null?'—':fmtE(d.net_paye))+'</div>'
           +(d.paiement?.date?'<div style="font-size:10px;color:var(--text2)">'+dateLabel(d.paiement.date)+'</div>':'')
         +'</div>'
       +'</div>'
@@ -10292,7 +10300,8 @@ function renderModal(){
       <div class="form-group"><label>Téléphone</label><input id="m-frtel" value="${fr.telephone||''}"></div>
     </div>
     <div class="form-group"><label>Email</label><input id="m-fremail" value="${fr.email||''}"></div>
-    <div class="form-group"><label>Notes</label><textarea id="m-frnotes">${fr.notes||''}</textarea></div>${mf}`;
+    <div class="form-group"><label>Notes</label><textarea id="m-frnotes">${fr.notes||''}</textarea></div>
+    ${fr.id&&frDocsHtml(fr)?`<div class="form-group"><label>Documents rattachés</label>${frDocsHtml(fr)}</div>`:''}${mf}`;
   }
 
   if(m.type==='add-chantier'||m.type==='edit-chantier'){
@@ -10341,6 +10350,7 @@ function renderModal(){
         <button type="button" class="btn btn-p" onclick="openDrivePicker(f=>{document.getElementById('m-bdocurl').value=f.url;})">📁</button>
       </div>
     </div>
+    <div class="form-group"><label>Artisan concerné <span style="font-size:11px;color:var(--text2)">(ex : attestation décennale)</span></label><select id="m-bdocfour"><option value="">— Aucun —</option>${[...(S.fournisseurs||[])].sort((a,b)=>String(a.nom).localeCompare(String(b.nom),'fr')).map(fr=>`<option value="${fr.id}" ${d.fournisseur_id===fr.id?'selected':''}>${fr.nom}</option>`).join('')}</select></div>
     <div class="form-group"><label>Notes</label><input id="m-bdocnotes" value="${d.notes||''}" placeholder="Ex: refait suite à travaux..."></div>${mf}`;
   }
 
@@ -13398,7 +13408,8 @@ async function saveModal(){
       date:q('m-bdocdate')?.value||null,
       date_expiry:q('m-bdocexp')?.value||null,
       document_url:q('m-bdocurl')?.value||null,
-      notes:q('m-bdocnotes')?.value||null
+      notes:q('m-bdocnotes')?.value||null,
+      fournisseur_id:q('m-bdocfour')?.value||null
     };
     if(m.type==='add-bien-document'){
       const {data,error}=await sb.from('bien_documents').insert(rec).select().single();
