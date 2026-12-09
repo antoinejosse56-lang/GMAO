@@ -517,6 +517,9 @@ function fdocClasse(d){
   if(/amortissement/.test(n))return R('Prêts','Dubail',false,'Prêt Crédit Mutuel de Bretagne (J&A SAVADUR) — tableau d\'amortissement du 20/01/2021');
   // Foncia gère la maison du 5 rue Jean Martin (Vannes) : ses relevés de gestion vont avec ce bien.
   if(/foncia/.test(n))return R('Prêts','5 rue Jean Martin (Vannes)',false,'Relevé de gestion Foncia — novembre 2019');
+  // Caution donnée à la CMB pour les prêts de la SCI J&A SAVADUR : rangée avec les prêts Dubail.
+  if(/caution/.test(n))return R('Prêts','Dubail',false,'Caution CMB — prêts J&A SAVADUR (situation au 31/12/2025)');
+  if(/carrefour/.test(t))return R('Banque','Autres banques',true);
   if(/rlv|releve|livret|\bbnp\b|\bcmb\b/.test(n)){
     let b='Autres banques';
     if(/\bcmb\b|^rlv chq1 /.test(n))b='CMB';
@@ -8354,8 +8357,29 @@ function renderFinances(){
   // === DÉPENSES : depuis les factures, seule vraie source de coûts utilisée
   // au quotidien (le champ "coût" d'un bon de travaux n'est presque jamais
   // rempli - 9 BT sur toute l'appli contre 300+ factures) ===
-  const finFacts=S.factures.filter(f=>f.compte===subCpte&&(year===0||!year||(f.date||'').startsWith(String(year))));
+  // Maison des parents (17 rue Fleuriot de Langle) : bien personnel, gardé dans le compte Perso mais
+  // à part des biens locatifs : ses factures sortent des totaux et s'affichent dans un bloc séparé.
+  const estMaisonParents=s=>/fleuriot/i.test(s||'');
+  const factMaisonParents=f=>estMaisonParents(f.bien)||(!!f.asset_id&&estMaisonParents(S.assets.find(x=>x.id===f.asset_id)?.name));
+  const factsAnnee=S.factures.filter(f=>f.compte===subCpte&&(year===0||!year||(f.date||'').startsWith(String(year))));
+  const parentsFacts=factsAnnee.filter(factMaisonParents).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+  const finFacts=factsAnnee.filter(f=>!factMaisonParents(f));
   const totalCosts=finFacts.reduce((s,f)=>s+parseFloat(f.montant_ttc||0),0);
+  const parentsTotal=parentsFacts.reduce((s,f)=>s+parseFloat(f.montant_ttc||0),0);
+  function parentsCardHtml(){
+    if(!parentsFacts.length)return '';
+    return `<div class="card" style="margin-top:18px;border-left:4px solid #BA7517">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:4px">
+        <div style="font-size:14px;font-weight:700;color:#BA7517">🏡 Maison des parents — 17 rue Fleuriot de Langle</div>
+        <div style="font-size:13px;font-weight:700;color:var(--red)">${fmt(parentsTotal)}</div>
+      </div>
+      <div style="font-size:11px;color:var(--text2);margin-bottom:10px">Bien personnel : hors biens locatifs, non compris dans les revenus, les dépenses et le résultat net ci-dessus (${parentsFacts.length} facture${parentsFacts.length>1?'s':''}, ${year||'toutes années'}).</div>
+      <div style="overflow-x:auto"><table>
+        <thead><tr><th style="font-size:10px">Date</th><th style="font-size:10px">Fournisseur</th><th style="font-size:10px">Description</th><th style="font-size:10px;text-align:right">TTC</th></tr></thead>
+        <tbody>${parentsFacts.map(f=>`<tr><td style="font-size:11px;white-space:nowrap">${dateLabel(f.date)}</td><td style="font-size:12px">${f.fournisseur||''}</td><td style="font-size:11px;color:var(--text2)">${f.description||''}</td><td style="text-align:right;font-weight:500">${fmt(f.montant_ttc||0)}</td></tr>`).join('')}</tbody>
+      </table></div>
+    </div>`;
+  }
   function getCostsByType(){
     const res={};
     finFacts.forEach(f=>{const cat=f.categorie||'Non catégorisé';res[cat]=(res[cat]||0)+parseFloat(f.montant_ttc||0);});
@@ -8413,7 +8437,7 @@ function renderFinances(){
     }
     return[{label:prop.name,amount:bienRevenue(prop)}];
   }
-  const revProps=getFilteredProperties();
+  const revProps=getFilteredProperties().filter(p=>!estMaisonParents(p.name));
   const totalRevenues=revProps.reduce((s,p)=>s+bienRevenue(p),0);
 
   const typeColors={'Travaux/Artisan':'#185FA5','Matériaux':'#BA7517','Énergie':'#E24B4A','Téléphone/Internet':'#534AB7','Assurance':'#1D9E75','Abonnement':'#9B59B6','Achat':'#16A085','Autre':'#888','Non catégorisé':'#aaa'};
@@ -8470,7 +8494,7 @@ function renderFinances(){
           <span>Total</span><span style="color:var(--red)">${fmt(totalCosts)}</span>
         </div>
       </div>
-    </div>`;
+    </div>${parentsCardHtml()}`;
   }
 
   if(fTab==='depenses'){
@@ -8504,7 +8528,7 @@ function renderFinances(){
         ${sortedFacts.length===0?'<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--text2)">Aucune dépense enregistrée.</td></tr>':''}
         </tbody>
       </table></div>
-      <div style="display:flex;justify-content:flex-end;padding:10px 0;border-top:0.5px solid var(--border);font-weight:600">Total : <span style="color:var(--red);margin-left:8px">${fmt(totalCosts)}</span></div></div>`;
+      <div style="display:flex;justify-content:flex-end;padding:10px 0;border-top:0.5px solid var(--border);font-weight:600">Total : <span style="color:var(--red);margin-left:8px">${fmt(totalCosts)}</span></div></div>${parentsCardHtml()}`;
     }
 
     // Grouping function
@@ -8535,7 +8559,7 @@ function renderFinances(){
         }).join('')}
         </tbody>
       </table></div>
-      <div style="display:flex;justify-content:flex-end;padding:10px 0;font-weight:600">Total : <span style="color:var(--red);margin-left:8px">${fmt(totalCosts)}</span></div>`;
+      <div style="display:flex;justify-content:flex-end;padding:10px 0;font-weight:600">Total : <span style="color:var(--red);margin-left:8px">${fmt(totalCosts)}</span></div></div>${parentsCardHtml()}`;
     };
 
     if(finSub==='bien') return groupBy(f=>factureLieu(f),'Bien / véhicule');
@@ -8601,7 +8625,8 @@ function renderFinances(){
     const gT=facts.reduce((s,f)=>s+(f.montant_ttc||0),0);
     return tabBar+yearBar+subBar
       +(bHtml||'<div style="text-align:center;padding:24px;color:var(--text2)">Aucune facture pour ce compte en '+(year||'cette p\u00e9riode')+'</div>')
-      +'<div class="card" style="background:var(--bg2)"><div style="display:flex;justify-content:space-between;font-weight:700"><span>TOTAL '+cpteLabels[subCpte]+(year?' '+year:'')+'</span><span>'+fmt(gT)+'</span></div></div>';
+      +'<div class="card" style="background:var(--bg2)"><div style="display:flex;justify-content:space-between;font-weight:700"><span>TOTAL '+cpteLabels[subCpte]+(year?' '+year:'')+(parentsFacts.length?' (hors maison des parents)':'')+'</span><span>'+fmt(gT)+'</span></div></div>'
+      +parentsCardHtml();
   }
 
 
