@@ -507,10 +507,16 @@ function fdocClasse(d){
   const n=fdocNorm(nom),p=fdocNorm(pref),t=fdocNorm(type);
   const tag=/^dossier/.test(p)?pref.replace(/^Dossier de prêt\s*/i,'').trim():'';
   const annee=()=>d.annee?String(d.annee):((nom.match(/(?<!\d)(20[12]\d)(?=\d{4}(?!\d)|(?!\d))/)||[])[1]||null);
-  const R=(cat,sous,parAnnee,label)=>({cat,sous:sous||'',annee:parAnnee?annee():null,label:label||nom,tag});
+  const R=(cat,sous,parAnnee,label)=>({cat,sous:sous||'',annee:parAnnee?annee():null,label:label||nom,tag,titre:type});
   if(/^(passeport|carte nationale|permis de conduire|carte vitale|carte de sejour|acte de naissance|livret de famille)/.test(t))return R('Papiers d\'identité','',false,type);
   if(/impot|foncier|foncieres/.test(n))return R('Impôts','',true);
-  if(/\bpret\b|amortissement/.test(n))return R('Prêts','Contrats de prêt',false);
+  // Prêts classés par bien financé (réponses d'Antoine du 09/12/2026) ; le titre d'origine reste en info-bulle.
+  if(/\bpret 3\b/.test(n))return R('Prêts','5 rue Jean Martin (Vannes)',false,'Prêt BNP 205 000 € — 1,8 %, depuis 2017 (plan de remboursement)');
+  if(/\bpret 2\b/.test(n))return R('Prêts','Bouvet',false,'Prêt BNP 148 000 € — 1,8 %, jusqu\'en 2043 (plan de remboursement)');
+  if(/\bpret 1/.test(n))return R('Prêts','Bouvet',false,'Éco-PTZ BNP 12 068 € — chaudière gaz + isolation, jusqu\'en 2034 (plan de remboursement)');
+  if(/amortissement/.test(n))return R('Prêts','Dubail',false,'Prêt Crédit Mutuel de Bretagne (J&A SAVADUR) — tableau d\'amortissement du 20/01/2021');
+  // Foncia gère la maison du 5 rue Jean Martin (Vannes) : ses relevés de gestion vont avec ce bien.
+  if(/foncia/.test(n))return R('Prêts','5 rue Jean Martin (Vannes)',false,'Relevé de gestion Foncia — novembre 2019');
   if(/rlv|releve|livret|\bbnp\b|\bcmb\b/.test(n)){
     let b='Autres banques';
     if(/\bcmb\b|^rlv chq1 /.test(n))b='CMB';
@@ -522,7 +528,7 @@ function fdocClasse(d){
   if(/appcot|echprelv|assurance|mutuelle/.test(n)||/assurance|mutuelle/.test(t))return R('Assurances & santé','Contrats d\'assurance',false);
   if(/garantie/.test(t))return R('Garanties & notices','',false,type);
   if(/documentsummary|depenses|patrimoine|budget/.test(n))return R('Budget & patrimoine','',false);
-  if(/^dossier/.test(p))return R('Prêts','Dossier '+tag,true);
+  if(/^dossier/.test(p))return R('Prêts',/calvin|pompe/i.test(tag)?'Calvin':tag.replace(/^./,c=>c.toUpperCase())||'Dossier de prêt',true);
   return R('Autres','',false);
 }
 // Filtre de recherche des dossiers (champ « Rechercher » de la fiche Documents d'un membre).
@@ -543,10 +549,10 @@ function fdocArbre(mb){
   const cle=s=>(mb.id||'')+'|'+s;
   const ligne=(d,c)=>{
     const days=d.date_expiry?Math.ceil((new Date(d.date_expiry)-new Date())/86400000):null;
-    const txt=fdocNorm([d.type,d.numero,c.cat,c.sous,c.annee].join(' '));
+    const txt=fdocNorm([d.type,c.label,d.numero,c.cat,c.sous,c.annee].join(' '));
     return `<div class="fdoc-row" data-txt="${fdocEsc(txt)}" style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:0.5px solid var(--border)">
         <div style="flex:1;min-width:0">
-          <div style="font-size:13px;font-weight:500;word-break:break-word">${fdocEsc(c.label)}${c.tag?` <span class="badge bgray" style="font-size:10px;font-weight:400">${fdocEsc(c.tag)}</span>`:''}</div>
+          <div title="${fdocEsc(c.titre)}" style="font-size:13px;font-weight:500;word-break:break-word">${fdocEsc(c.label)}${c.tag?` <span class="badge bgray" style="font-size:10px;font-weight:400">${fdocEsc(c.tag)}</span>`:''}</div>
           <div style="font-size:11px;color:var(--text2)">${fdocEsc(d.numero||'')} ${d.date_expiry?'· Expire: '+dateLabel(d.date_expiry):''}</div>
           ${d.drive_url?`<a href="${d.drive_url}" target="_blank" style="font-size:11px;color:var(--blue)">&#128279; Voir le document</a>`:''}
           ${d.date_expiry?`<div style="font-size:11px;color:var(--text2);margin-top:4px">📅 RDV de renouvellement pris le : <input type="date" data-fdoc-rdv="${d.id}" data-membre-id="${mb.id}" value="${d.rdv||''}" style="padding:2px 4px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:11px">${d.rdv?'':' <span style="color:var(--amber)">non pris : rappel chaque lundi 10h</span>'}</div>`:''}
@@ -572,7 +578,7 @@ function fdocArbre(mb){
     let inner;
     if(sous.length===1&&sous[0]==='')inner=parAnnee(cle(cat),l);
     else{
-      const ordre=cat==='Banque'?FDOC_BANQUES:['Contrats de prêt'];
+      const ordre=cat==='Banque'?FDOC_BANQUES:['Bouvet','Calvin','Dubail','5 rue Jean Martin (Vannes)'];
       sous.sort((a,b)=>{const ia=ordre.indexOf(a),ib=ordre.indexOf(b);return (ia<0?99:ia)-(ib<0?99:ib)||a.localeCompare(b,'fr');});
       inner=sous.map(s=>{const m=l.filter(x=>x.c.sous===s);return dossier(cle(cat+'|'+s),fdocEsc(s||'Divers'),m.length,parAnnee(cle(cat+'|'+s),m),1);}).join('');
     }
