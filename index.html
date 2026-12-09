@@ -4410,6 +4410,27 @@ function factureMontantRapproche(f){
 function factureResteAPayer(f){
   return Math.max(0,(parseFloat(f.montant_ttc)||0)-factureMontantRapproche(f));
 }
+// Supprime une facture. Une facture importée garde une fiche dans factures_a_valider qui pointe vers elle
+// (clé étrangère) : sans cette étape la suppression était refusée par la base, sans message dans l'écran.
+// La fiche passe en « rejeté » (son empreinte reste connue, donc le NAS ne réimporte pas le fichier) et
+// est détachée de la facture ; si la suppression échoue quand même, la fiche est remise comme avant.
+async function supprimerFactureGMAO(id){
+  const{data:fiches,error:e0}=await sb.from('factures_a_valider').select('id,statut,facture_id,erreur_extraction').eq('facture_id',id);
+  if(e0)return{error:e0};
+  if(fiches&&fiches.length){
+    const{error:e1}=await sb.from('factures_a_valider').update({statut:'rejete',facture_id:null,traite_at:new Date().toISOString(),
+      erreur_extraction:'Facture supprimée dans l\'application le '+new Date().toLocaleDateString('fr-FR')}).eq('facture_id',id);
+    if(e1)return{error:e1};
+  }
+  const{error}=await sb.from('factures').delete().eq('id',id);
+  if(error){
+    for(const f of fiches||[])await sb.from('factures_a_valider').update({statut:f.statut,facture_id:f.facture_id,erreur_extraction:f.erreur_extraction}).eq('id',f.id);
+    return{error};
+  }
+  S.factures=S.factures.filter(x=>x.id!==id);
+  for(const f of fiches||[]){const l=(S.facturesAValider||[]).find(x=>x.id===f.id);if(l){l.statut='rejete';l.facture_id=null;}}
+  return{error:null};
+}
 // Options <option> "Facture SAVADUR" pour le rapprochement manuel d'une
 // anomalie de releve_imports - une facture deja entierement soldee (somme
 // des rapprochements >= montant TTC) disparait de la liste ; une facture
@@ -16666,8 +16687,9 @@ function bindAll(){
   });
   document.querySelectorAll('[data-del-fact]').forEach(el=>el.onclick=async()=>{
     if(!confirm('Supprimer cette facture ?'))return;
-    await sb.from('factures').delete().eq('id',el.dataset.delFact);
-    S.factures=S.factures.filter(x=>x.id!==el.dataset.delFact);render();
+    const{error}=await supprimerFactureGMAO(el.dataset.delFact);
+    if(error){alert('Suppression impossible : '+error.message);return;}
+    render();
   });
   const btnExportFact=document.getElementById('btn-export-factures');
   if(btnExportFact)btnExportFact.onclick=()=>exportFacturesExcel();
@@ -16687,8 +16709,9 @@ function bindAll(){
   document.querySelectorAll('[data-fin-cpte]').forEach(el=>el.onclick=()=>{S.finFactCpte=el.dataset.finCpte;render();});
   document.querySelectorAll('[data-del-facture]').forEach(el=>el.onclick=async()=>{
     if(!confirm('Supprimer cette facture ?'))return;
-    const {error}=await sb.from('factures').delete().eq('id',el.dataset.delFacture);
-    if(!error){S.factures=S.factures.filter(f=>f.id!==el.dataset.delFacture);render();}
+    const{error}=await supprimerFactureGMAO(el.dataset.delFacture);
+    if(error){alert('Suppression impossible : '+error.message);return;}
+    render();
   });
   document.querySelectorAll('[data-rapproche-facture]').forEach(el=>el.onchange=async()=>{
     const f=S.factures.find(x=>x.id===el.dataset.rapprocheFacture);
