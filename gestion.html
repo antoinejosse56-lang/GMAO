@@ -435,6 +435,8 @@ async function saveMeuble() {
   const presta=document.getElementById('m-presta').checked;
   const nuits=selectedResa.nb_nuits||1;
   const TAUX=5; const PLAFOND=4.60;
+  // 5 % du prix d'une nuit PAR PERSONNE, plafonné : on divise le séjour par nuits et personnes avant le plafond
+  const calcTS=base=>Math.round(Math.min(base/nuits/adultes*TAUX/100,PLAFOND)*adultes*nuits*100)/100;
   let upd={source:selectedSource, nb_adultes:adultes, frais_menage:menage, menage_prestataire:presta};
   if (selectedSource==='airbnb') {
     upd.montant_total=parseFloat(document.getElementById('m-total').value)||null;
@@ -442,12 +444,12 @@ async function saveMeuble() {
     const total=parseFloat(document.getElementById('m-total').value)||0;
     const comm=Math.round((total-menage)*0.18/1.18*100)/100;
     const baseNuits=total-menage-comm;
-    const taxe=Math.round(Math.min(baseNuits/nuits*TAUX/100,PLAFOND)*adultes*nuits*100)/100;
+    const taxe=calcTS(baseNuits);
     upd.montant_total=total; upd.frais_resa=comm; upd.taxe_sejour=taxe;
     upd.montant_nuits=Math.round((baseNuits-taxe)*100)/100;
   } else {
     const nuitsMt=parseFloat(document.getElementById('m-nuits').value)||0;
-    const taxe=Math.round(Math.min(nuitsMt/nuits*TAUX/100,PLAFOND)*adultes*nuits*100)/100;
+    const taxe=calcTS(nuitsMt);
     upd.montant_nuits=nuitsMt; upd.taxe_sejour=taxe;
     upd.montant_total=Math.round((nuitsMt+menage+taxe)*100)/100;
   }

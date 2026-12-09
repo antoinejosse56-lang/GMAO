@@ -5471,7 +5471,7 @@ function renderVehicles(){
   }
   // Taxe séjour section - Lodgify direct only
   const resasLodgify=(S.reservations||[]).filter(r=>r.source==='lodgify'&&(r.statut!=='annule'||r.loc_directe)&&(S.resaYear===0||(r.date_arrivee||'').startsWith(String(S.resaYear||new Date().getFullYear()))));
-  function taxeAuto(r){const t=S.taxeSejourTaux||5;const p=S.taxeSejourPlafond||4.60;const pn=r.montant_nuits&&r.nb_nuits?r.montant_nuits/r.nb_nuits:0;return Math.round(Math.min(pn*t/100,p)*(r.nb_adultes||1)*(r.nb_nuits||1)*100)/100;}
+  function taxeAuto(r){return calcTaxeSejour(r.nb_adultes||1,r.nb_nuits||1,r.montant_nuits||0,S.taxeSejourTaux||5,S.taxeSejourPlafond||4.60);}
   const rooms=['Studio','T2'];
   const taxeTable=rooms.map(function(room){
     const items=resasLodgify.filter(r=>r.room===room);
@@ -15022,11 +15022,13 @@ async function sendFactureEauRelance(tenant, releve, cpt, isRelance){
 }
 
 
-function calcTaxeSejour(nbAdultes, nbNuits, prixNuit, taux, plafond){
-  // 5% du prix nuit plafonné à plafond €/j/adulte
-  const tauxDecimal=(taux||5)/100;
-  const taxeParAdulteParNuit=Math.min((prixNuit||0)*tauxDecimal/nbNuits, plafond||4.60);
-  return Math.round(taxeParAdulteParNuit*(nbAdultes||1)*nbNuits*100)/100;
+function calcTaxeSejour(nbAdultes, nbNuits, montantNuits, taux, plafond){
+  // Barème Lorient Agglomération : 5 % du coût de la nuitée HT PAR PERSONNE, plafonné (4,60 €).
+  // montantNuits = prix de tout le séjour hors taxe ; on le ramène à une personne et une nuit
+  // avant d'appliquer le taux et le plafond (sinon la taxe est gonflée dès 2 personnes).
+  const n=Math.max(1,nbNuits||1), p=Math.max(1,nbAdultes||1);
+  const parPersonneParNuit=Math.min((montantNuits||0)/n/p*(taux||5)/100, plafond||4.60);
+  return Math.round(parPersonneParNuit*p*n*100)/100;
 }
 
 function genFactureResaPDF(resa){
