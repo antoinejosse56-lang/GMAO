@@ -491,6 +491,96 @@ const VEHICULE_DOC_TYPES=[['devis','Devis'],['facture','Facture'],['manuel','Man
 // Types de document personnel (famille.documents[].type) - partagee entre le
 // formulaire "add-membre-doc" et l'ecran de classification "Documents a valider".
 const FAMILLE_DOC_TYPES=['Passeport','Carte nationale d\'identité','Permis de conduire','Carte Vitale','Mutuelle','Carte de séjour','Acte de naissance','Livret de famille','Autre'];
+// Classement des documents personnels (famille.documents) en dossiers à ouvrir : papiers d'identité,
+// impôts (par année), banque (BNP / CMB / CA56, par année), prêts, assurances... Le classement est
+// calculé à l'affichage à partir du titre : aucune donnée stockée n'est modifiée. Un champ `annee`
+// éventuel sur le document (ajouté à la main) l'emporte sur l'année lue dans le titre.
+const FDOC_CATS=[['Papiers d\'identité','🪪'],['Impôts','🧾'],['Banque','🏦'],['Prêts','🏠'],['Assurances & santé','🛡️'],['Garanties & notices','📦'],['Budget & patrimoine','📊'],['Autres','📁']];
+const FDOC_BANQUES=['BNP','CMB','CA56','Autres banques'];
+function fdocNorm(s){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();}
+function fdocEsc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+function fdocClasse(d){
+  const type=String(d.type||'Document');
+  const k=type.indexOf(' - ');
+  const pref=k>0?type.slice(0,k):'';
+  const nom=k>0?type.slice(k+3):type;
+  const n=fdocNorm(nom),p=fdocNorm(pref),t=fdocNorm(type);
+  const tag=/^dossier/.test(p)?pref.replace(/^Dossier de prêt\s*/i,'').trim():'';
+  const annee=()=>d.annee?String(d.annee):((nom.match(/(?<!\d)(20[12]\d)(?=\d{4}(?!\d)|(?!\d))/)||[])[1]||null);
+  const R=(cat,sous,parAnnee,label)=>({cat,sous:sous||'',annee:parAnnee?annee():null,label:label||nom,tag});
+  if(/^(passeport|carte nationale|permis de conduire|carte vitale|carte de sejour|acte de naissance|livret de famille)/.test(t))return R('Papiers d\'identité','',false,type);
+  if(/impot|foncier|foncieres/.test(n))return R('Impôts','',true);
+  if(/\bpret\b|amortissement/.test(n))return R('Prêts','Contrats de prêt',false);
+  if(/rlv|releve|livret|\bbnp\b|\bcmb\b/.test(n)){
+    let b='Autres banques';
+    if(/\bcmb\b|^rlv chq1 /.test(n))b='CMB';
+    else if(/\bbnp\b|^releve zz1|^rlv chq 3000/.test(n))b='BNP';
+    else if(/^ca livret|^releve n \d+ du/.test(n))b='CA56';
+    return R('Banque',b,true);
+  }
+  if(/^medical/.test(p))return R('Assurances & santé','Dossier médical (assurance prêt)',false);
+  if(/appcot|echprelv|assurance|mutuelle/.test(n)||/assurance|mutuelle/.test(t))return R('Assurances & santé','Contrats d\'assurance',false);
+  if(/garantie/.test(t))return R('Garanties & notices','',false,type);
+  if(/documentsummary|depenses|patrimoine|budget/.test(n))return R('Budget & patrimoine','',false);
+  if(/^dossier/.test(p))return R('Prêts','Dossier '+tag,true);
+  return R('Autres','',false);
+}
+// Filtre de recherche des dossiers (champ « Rechercher » de la fiche Documents d'un membre).
+function fdocFiltrer(q){
+  q=fdocNorm(q).trim();
+  document.querySelectorAll('.fdoc-row').forEach(r=>{r.style.display=(!q||r.dataset.txt.includes(q))?'':'none';});
+  const dirs=[...document.querySelectorAll('.fdoc-dir')].reverse();
+  dirs.forEach(dir=>{
+    const vis=[...dir.querySelectorAll('.fdoc-row')].some(r=>r.style.display!=='none');
+    dir.style.display=(!q||vis)?'':'none';
+    dir.open=q?vis:!!(S._fdocOpen&&S._fdocOpen[dir.dataset.k]);
+  });
+  const vide=document.getElementById('fdoc-aucun');
+  if(vide)vide.style.display=(q&&![...document.querySelectorAll('.fdoc-row')].some(r=>r.style.display!=='none'))?'':'none';
+}
+function fdocArbre(mb){
+  const docs=mb.documents||[];
+  const cle=s=>(mb.id||'')+'|'+s;
+  const ligne=(d,c)=>{
+    const days=d.date_expiry?Math.ceil((new Date(d.date_expiry)-new Date())/86400000):null;
+    const txt=fdocNorm([d.type,d.numero,c.cat,c.sous,c.annee].join(' '));
+    return `<div class="fdoc-row" data-txt="${fdocEsc(txt)}" style="display:flex;align-items:center;gap:8px;padding:7px 0;border-bottom:0.5px solid var(--border)">
+        <div style="flex:1;min-width:0">
+          <div style="font-size:13px;font-weight:500;word-break:break-word">${fdocEsc(c.label)}${c.tag?` <span class="badge bgray" style="font-size:10px;font-weight:400">${fdocEsc(c.tag)}</span>`:''}</div>
+          <div style="font-size:11px;color:var(--text2)">${fdocEsc(d.numero||'')} ${d.date_expiry?'· Expire: '+dateLabel(d.date_expiry):''}</div>
+          ${d.drive_url?`<a href="${d.drive_url}" target="_blank" style="font-size:11px;color:var(--blue)">&#128279; Voir le document</a>`:''}
+          ${d.date_expiry?`<div style="font-size:11px;color:var(--text2);margin-top:4px">📅 RDV de renouvellement pris le : <input type="date" data-fdoc-rdv="${d.id}" data-membre-id="${mb.id}" value="${d.rdv||''}" style="padding:2px 4px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:11px">${d.rdv?'':' <span style="color:var(--amber)">non pris : rappel chaque lundi 10h</span>'}</div>`:''}
+        </div>
+        ${days!==null?`<span class="badge ${days<0?'bred':days<=90?'bamber':'bgreen'}">${days<0?'Expiré':'Dans '+days+'j'}</span>`:''}
+        <button class="btn btn-d btn-sm" data-del-fdoc="${d.id}" data-membre-id="${mb.id}">✕</button>
+      </div>`;
+  };
+  const dossier=(key,titre,n,inner,niv)=>`<details class="fdoc-dir" data-k="${fdocEsc(key)}" ${S._fdocOpen&&S._fdocOpen[key]?'open':''} ontoggle="if(!document.getElementById('fdoc-search')||!document.getElementById('fdoc-search').value){(S._fdocOpen=S._fdocOpen||{})[this.dataset.k]=this.open}" style="margin:${niv?'2px 0 2px 12px':'8px 0'};${niv?'':'border:0.5px solid var(--border2);border-radius:var(--radius);padding:2px 10px'}"><summary style="cursor:pointer;padding:8px 2px;font-size:${niv?13:14}px;font-weight:${niv?500:600}">${titre} <span style="font-weight:400;color:var(--text2);font-size:12px">(${n})</span></summary><div style="padding-bottom:4px">${inner}</div></details>`;
+  const lignes=l=>l.slice().sort((a,b)=>a.c.label.localeCompare(b.c.label,'fr',{numeric:true})).map(x=>ligne(x.d,x.c)).join('');
+  const parAnnee=(key,l)=>{
+    if(!l.some(x=>x.c.annee))return lignes(l);
+    const ans=[...new Set(l.filter(x=>x.c.annee).map(x=>x.c.annee))].sort().reverse();
+    const sans=l.filter(x=>!x.c.annee);
+    return ans.map(a=>{const m=l.filter(x=>x.c.annee===a);return dossier(key+'|'+a,'📅 '+a,m.length,lignes(m),1);}).join('')
+      +(sans.length?dossier(key+'|?','Sans année',sans.length,lignes(sans),1):'');
+  };
+  const items=docs.map(d=>({d,c:fdocClasse(d)}));
+  const html=FDOC_CATS.map(([cat,ico])=>{
+    const l=items.filter(x=>x.c.cat===cat);
+    if(!l.length)return '';
+    const sous=[...new Set(l.map(x=>x.c.sous))];
+    let inner;
+    if(sous.length===1&&sous[0]==='')inner=parAnnee(cle(cat),l);
+    else{
+      const ordre=cat==='Banque'?FDOC_BANQUES:['Contrats de prêt'];
+      sous.sort((a,b)=>{const ia=ordre.indexOf(a),ib=ordre.indexOf(b);return (ia<0?99:ia)-(ib<0?99:ib)||a.localeCompare(b,'fr');});
+      inner=sous.map(s=>{const m=l.filter(x=>x.c.sous===s);return dossier(cle(cat+'|'+s),fdocEsc(s||'Divers'),m.length,parAnnee(cle(cat+'|'+s),m),1);}).join('');
+    }
+    return dossier(cle(cat),ico+' '+fdocEsc(cat),l.length,inner,0);
+  }).join('');
+  return `<input id="fdoc-search" type="search" placeholder="🔍 Rechercher un document (nom, année, banque…)" oninput="fdocFiltrer(this.value)" style="width:100%;box-sizing:border-box;padding:8px 10px;margin-bottom:6px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text)">
+    ${html}<div id="fdoc-aucun" style="display:none;color:var(--text2);font-size:12px;padding:8px 0">Aucun document ne correspond.</div>`;
+}
 // Corps de metier des artisans/entreprises (fournisseurs.corps_metier) -
 // liste fixe pour permettre le filtrage, a completer librement ici si besoin.
 const CORPS_METIER_LIST=['Plomberie','Électricité','Chauffage / Climatisation','Serrurerie','Peinture','Menuiserie','Maçonnerie','Couverture / Toiture','Vitrerie','Carrelage / Sols','Plâtrerie / Isolation','Électroménager','Ascenseur','Espaces verts','Nettoyage','Sécurité / Alarme','Ramonage','Autre'];
@@ -10623,19 +10713,7 @@ function renderModal(){
     const docs=(mb.documents||[]);
     html=`${mhd('Documents — '+(mb.prenom||''))}
     <button class="btn btn-p btn-sm" style="margin-bottom:12px" id="btn-add-doc-here">+ Document</button>
-    ${docs.map(d=>{
-      const days=d.date_expiry?Math.ceil((new Date(d.date_expiry)-new Date())/86400000):null;
-      return `<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:0.5px solid var(--border)">
-        <div style="flex:1">
-          <div style="font-size:13px;font-weight:500">${d.type}</div>
-          <div style="font-size:11px;color:var(--text2)">${d.numero||''} ${d.date_expiry?'· Expire: '+dateLabel(d.date_expiry):''}</div>
-          ${d.drive_url?`<a href="${d.drive_url}" target="_blank" style="font-size:11px;color:var(--blue)">&#128279; Voir le document</a>`:''}
-          ${d.date_expiry?`<div style="font-size:11px;color:var(--text2);margin-top:4px">📅 RDV de renouvellement pris le : <input type="date" data-fdoc-rdv="${d.id}" data-membre-id="${mb.id}" value="${d.rdv||''}" style="padding:2px 4px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:11px">${d.rdv?'':' <span style="color:var(--amber)">non pris : rappel chaque lundi 10h</span>'}</div>`:''}
-        </div>
-        ${days!==null?`<span class="badge ${days<0?'bred':days<=90?'bamber':'bgreen'}">${days<0?'Expiré':'Dans '+days+'j'}</span>`:''}
-        <button class="btn btn-d btn-sm" data-del-fdoc="${d.id}" data-membre-id="${mb.id}">✕</button>
-      </div>`;
-    }).join('')}
+    ${docs.length?fdocArbre(mb):''}
     ${docs.length===0?'<div style="color:var(--text2);font-size:12px">Aucun document.</div>':''}
     ${mf}`;
   }
