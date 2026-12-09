@@ -3545,7 +3545,7 @@ function resultatsRecherche(saisie){
         .map(f=>({titre:f.nom,sous:f.corps_metier||'',tel:f.telephone,mail:f.email,
           action:ouvrir('factures_savadur',()=>{S.factTab='fournisseurs';S.modal={type:'edit-fournisseur',fournisseur:f};})})));
     }
-    if(vueAutorisee('vehicles'))groupe('Véhicules et équipements',(S.assets||[]).filter(a=>va(a.name,a.category,a.location,a.carte_grise?.immatriculation))
+    if(vueAutorisee('vehicles'))groupe('Véhicules et équipements',(S.assets||[]).filter(a=>va(a.name,a.category,a.location,a.carte_grise?.immat))
       .map(a=>({titre:a.name,sous:[a.category,a.location].filter(Boolean).join(' · '),action:()=>{S.assetDetailFrom=S.view;S.selectedAsset=a;S.view='asset_detail';render();}})));
     if(vueAutorisee('tools'))groupe('Outils',(S.tools||[]).filter(t=>va(t.name,t.category,t.location,t.location_detail))
       .map(t=>({titre:t.name,sous:[t.location,t.location_detail].filter(Boolean).join(' · '),action:ouvrir('tools',admin?()=>{S.modal={type:'edit-tool',tool:t};}:null)})));
@@ -4072,6 +4072,43 @@ function renderApp(){
   </div>`;
 }
 
+// Travaux a prevoir d'un vehicule : brouillons releves sur une facture (assets.a_prevoir).
+// Ce ne sont PAS des bons de travaux : aucun rappel, aucune tache, aucun compteur, rien dans
+// « Bons de travaux » tant qu'Antoine n'a pas choisi « Creer le bon ».
+const aPrevoirListe=a=>Array.isArray(a?.a_prevoir)?a.a_prevoir:[];
+function aPrevoirCarteHtml(a){
+  const l=aPrevoirListe(a);
+  if(!l.length)return '';
+  const eur=n=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'}).format(n||0);
+  return `<div class="card" style="grid-column:1/-1;border-left:3px solid #E67E22">
+    <div class="sec" style="margin-bottom:8px">🔧 À prévoir <span class="badge bamber">${l.length}</span></div>
+    <div style="font-size:11px;color:var(--text3);margin-bottom:8px">Relevé sur les factures. Ce ne sont pas des bons de travaux : aucun rappel tant que vous ne créez pas le bon.</div>
+    ${l.map(x=>{
+      const src=x.source||{};
+      const d=src.date?new Date(src.date).toLocaleDateString('fr-FR'):'';
+      const de=[src.entreprise,d].filter(Boolean).join(' · ');
+      const url=src.url&&/^https:\/\//.test(src.url)?src.url.replace(/["'<>\s]/g,''):'';
+      return `<div class="row" style="align-items:flex-start;gap:8px;flex-wrap:wrap">
+        <div class="fg" style="min-width:200px;flex:1">
+          <div class="fgs">${fdocEsc(x.titre)}</div>
+          ${x.detail?`<div class="fgsub">${fdocEsc(x.detail)}</div>`:''}
+          ${de||url?`<div class="fgsub" style="font-size:11px">${de?'D’après '+fdocEsc(de):''}${url?` ${de?'· ':''}<a href="${url}" target="_blank" rel="noopener">voir la facture</a>`:''}</div>`:''}
+        </div>
+        ${canEdit()?`<button class="btn btn-sm btn-p" data-ap-bon="${fdocEsc(x.id)}">Créer le bon</button><button class="btn btn-sm" data-ap-retirer="${fdocEsc(x.id)}" title="Retirer de la liste">Retirer</button>`:''}
+      </div>`;
+    }).join('')}
+  </div>`;
+}
+async function aPrevoirRetirer(assetId,itemId){
+  const a=(S.assets||[]).find(x=>x.id===assetId);if(!a)return false;
+  const avant=aPrevoirListe(a);
+  const apres=avant.filter(x=>x.id!==itemId);
+  const{error}=await sb.from('assets').update({a_prevoir:apres}).eq('id',assetId);
+  if(error){alert('Erreur : '+error.message);return false;}
+  a.a_prevoir=apres;
+  if(S.selectedAsset&&S.selectedAsset.id===assetId)S.selectedAsset.a_prevoir=apres;
+  return true;
+}
 function renderAssetDetail(a){
   const woList = S.workOrders.filter(w=>w.asset_id===a.id);
   const sb = a.status==='ok'?'bgreen':a.status==='attention'?'bamber':'bred';
@@ -4117,6 +4154,7 @@ function renderAssetDetail(a){
       ${canEdit()?`<button class="btn" style="margin-top:10px;width:100%" id="btn-edit-asset">Modifier</button>`:''}
     </div>
     <div class="card"><div class="sec">Description</div><div style="font-size:13px;color:var(--text2)">${a.description||'—'}</div></div>
+    ${isVehicleOrBoat?aPrevoirCarteHtml(a):''}
     ${isVehicleOrBoat?`<div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
         <div class="sec" style="margin:0">🚗 Compteur</div>
@@ -5515,7 +5553,7 @@ function renderVehicles(){
           </div>
         </div>
         <div style="display:flex;align-items:center;justify-content:space-between;border-top:0.5px solid var(--border);padding-top:8px;font-size:11px">
-          <span style="color:var(--text3)">${v.history?.length||0} intervention(s)</span>
+          <span style="color:var(--text3)">${v.history?.length||0} intervention(s)${aPrevoirListe(v).length?` · <b style="color:#E67E22">🔧 ${aPrevoirListe(v).length} à prévoir</b>`:''}</span>
           ${days!==null?`<span class="badge ${days<0?'bred':days<=30?'bamber':'bgray'}">${days<0?`${-days}j retard`:`${days}j`}</span>`:''}
         </div>
       </div>`;
@@ -10508,8 +10546,8 @@ function renderModal(){
   }
 
   if(m.type==='add-wo'){html=`${mhd('Nouveau bon de travaux')}
-    <div class="form-group"><label>Titre *</label><input id="m-wt" placeholder="Ex: Fuite joint pompe"></div>
-    <div class="form-group"><label>Description</label><textarea id="m-wd"></textarea></div>
+    <div class="form-group"><label>Titre *</label><input id="m-wt" placeholder="Ex: Fuite joint pompe" value="${fdocEsc(m.prefill?.titre||'')}"></div>
+    <div class="form-group"><label>Description</label><textarea id="m-wd">${fdocEsc(m.prefill?.desc||'')}</textarea></div>
     <div class="form-group"><label>Chantier (optionnel)</label>
       <select id="m-wchantier">
         <option value="">— Aucun chantier —</option>
@@ -10723,12 +10761,15 @@ function renderModal(){
         <option value="perso">🏠 Personnel</option>
       </select>
     </div>
+    <div style="font-size:12px;color:var(--text2);margin-bottom:8px">Une facture de plusieurs pages : prenez toutes les pages l'une après l'autre, puis envoyez une seule fois.</div>
     <div style="display:flex;gap:8px;flex-wrap:wrap">
-      <button type="button" class="btn btn-p" onclick="document.getElementById('pf-camera').click()">📷 Prendre une photo</button>
+      <button type="button" class="btn btn-p" onclick="document.getElementById('pf-camera').click()">📷 Prendre une page</button>
       <button type="button" class="btn" onclick="document.getElementById('pf-fichier').click()">🖼 Choisir un fichier</button>
     </div>
-    <input type="file" accept="image/*" capture="environment" id="pf-camera" style="display:none" onchange="envoyerPhotosFacture(this)">
-    <input type="file" accept="image/*,application/pdf" multiple id="pf-fichier" style="display:none" onchange="envoyerPhotosFacture(this)">
+    <input type="file" accept="image/*" capture="environment" id="pf-camera" style="display:none" onchange="pfAjouter(this)">
+    <input type="file" accept="image/*,application/pdf" multiple id="pf-fichier" style="display:none" onchange="pfAjouter(this)">
+    <div id="pf-pages" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px"></div>
+    <button type="button" class="btn btn-p" id="pf-envoyer" style="margin-top:12px;width:100%;display:none" onclick="pfEnvoyer()">Envoyer la facture</button>
     <div id="pf-statut" style="font-size:12px;margin-top:12px;line-height:1.6"></div>
     <div style="display:flex;gap:8px;justify-content:space-between;align-items:center;margin-top:16px">
       <button type="button" class="btn btn-sm" id="pf-main">Saisir à la main plutôt</button>
@@ -12779,6 +12820,8 @@ async function saveModal(){
       if(byUser){const u=S.users.find(x=>x.id===byUser);if(u?.email)await sendBTAssignmentEmail(data,u);}
       const kmVal=q('m-wkm')?.value;
       if(kmVal)await logVehiculeReleveFromWo(assetId,data.id,parseFloat(kmVal),rec.date);
+      // bon cree depuis « A prevoir » : le brouillon est retire de la fiche du vehicule
+      if(m.aPrevoirId&&m.assetId)await aPrevoirRetirer(m.assetId,m.aPrevoirId);
     }
   }
 
@@ -14184,41 +14227,94 @@ async function uploadFacturePhoto(ownerId,fileInput){
   if(urlInput)urlInput.value=freshUrl;
   if(statusEl)statusEl.innerHTML='✓ <a href="'+freshUrl+'" target="_blank">Voir la photo</a>';
 }
-// Facture en photo (tuile « Facture photo ») : chaque photo ou PDF est rangee dans
-// documents-locataires puis enregistree dans « Factures a valider », sans rien saisir.
-// Entreprise, date et montant restent vides : ils sont lus ensuite par la lecture
-// automatique (tache Claude du PC, lecture_claude_pc.py) ; l'utilisateur peut aussi
-// les completer a la main dans la liste. Meme forme de ligne que la saisie rapide
-// (chemin_relatif saisie-rapide/..., adresse complete dans storage_path), la seule
-// que la securite de la base autorise pour un compte non administrateur.
-async function envoyerPhotosFacture(input){
+// Pages d'une facture en cours de prise (une photo ou un PDF par page), avant envoi.
+window.PF_PAGES=window.PF_PAGES||[];
+function pfAjouter(input){
   const fichiers=[...(input.files||[])];
   input.value='';
+  fichiers.forEach(f=>window.PF_PAGES.push(f));
+  const st=document.getElementById('pf-statut');if(st&&fichiers.length)st.innerHTML='';
+  pfAfficher();
+}
+function pfRetirer(i){window.PF_PAGES.splice(i,1);pfAfficher();}
+function pfAfficher(){
+  const zone=document.getElementById('pf-pages');if(!zone)return;
+  const l=window.PF_PAGES||[];
+  zone.innerHTML=l.map((f,i)=>{
+    const img=(f.type||'').startsWith('image/');
+    const vignette=img?'<img src="'+URL.createObjectURL(f)+'" style="height:84px;border-radius:6px;border:0.5px solid var(--border2);display:block">'
+      :'<div style="height:84px;min-width:64px;display:flex;align-items:center;justify-content:center;border-radius:6px;border:0.5px solid var(--border2);background:var(--bg2);font-size:11px;padding:0 6px">📄 PDF</div>';
+    return '<div style="position:relative">'+vignette
+      +'<span style="position:absolute;left:4px;bottom:4px;background:rgba(0,0,0,.65);color:#fff;border-radius:4px;padding:0 5px;font-size:11px">p. '+(i+1)+'</span>'
+      +'<button type="button" onclick="pfRetirer('+i+')" title="Retirer cette page" style="position:absolute;right:2px;top:2px;border:none;border-radius:50%;width:20px;height:20px;line-height:18px;cursor:pointer;background:rgba(0,0,0,.65);color:#fff">×</button></div>';
+  }).join('');
+  const b=document.getElementById('pf-envoyer');
+  if(b){b.style.display=l.length?'block':'none';b.textContent=l.length>1?'Envoyer la facture ('+l.length+' pages)':'Envoyer la facture';}
+}
+// Photo -> JPEG redimensionne (orientation du telephone respectee)
+async function pfImageJpeg(f){
+  const bmp=await createImageBitmap(f);
+  const k=Math.min(1,2000/Math.max(bmp.width,bmp.height));
+  const c=document.createElement('canvas');c.width=Math.round(bmp.width*k);c.height=Math.round(bmp.height*k);
+  c.getContext('2d').drawImage(bmp,0,0,c.width,c.height);
+  const blob=await new Promise(r=>c.toBlob(r,'image/jpeg',0.85));
+  if(!blob)throw new Error('photo illisible');
+  return{blob,w:c.width,h:c.height};
+}
+// Plusieurs pages -> un seul PDF, dans l'ordre de prise
+async function pfFusionner(pages){
+  const pdf=await PDFLib.PDFDocument.create();
+  for(const f of pages){
+    if((f.type||'')==='application/pdf'){
+      const src=await PDFLib.PDFDocument.load(await f.arrayBuffer());
+      (await pdf.copyPages(src,src.getPageIndices())).forEach(p=>pdf.addPage(p));
+    }else{
+      const{blob,w,h}=await pfImageJpeg(f);
+      const img=await pdf.embedJpg(await blob.arrayBuffer());
+      pdf.addPage([w,h]).drawImage(img,{x:0,y:0,width:w,height:h});
+    }
+  }
+  return new Blob([await pdf.save()],{type:'application/pdf'});
+}
+// Facture en photo (tuile « Facture photo ») : les pages prises sont assemblees en UN seul
+// fichier (un PDF si plusieurs pages), range dans documents-locataires, puis UNE ligne est
+// enregistree dans « Factures a valider », sans rien saisir. Entreprise, date et montant restent
+// vides : ils sont lus ensuite par la lecture automatique (lecture_claude_pc.py), ou completes
+// a la main dans la liste. Meme forme de ligne que la saisie rapide (chemin_relatif
+// saisie-rapide/..., adresse complete dans storage_path), la seule que la securite de la base
+// autorise pour un compte non administrateur.
+async function pfEnvoyer(){
+  const pages=[...(window.PF_PAGES||[])];
   const st=document.getElementById('pf-statut');
-  if(!fichiers.length)return;
+  const b=document.getElementById('pf-envoyer');
+  if(!pages.length)return;
   const compte=document.getElementById('pf-compte')?.value||'savadur';
-  let ok=0;const echecs=[];
-  for(let i=0;i<fichiers.length;i++){
-    const f=fichiers[i];
-    if(st)st.innerHTML='⏳ Envoi '+(i+1)+' / '+fichiers.length+'…';
-    const type=(f.type||'').toLowerCase();
+  if(b)b.disabled=true;
+  try{
+    if(st)st.innerHTML='⏳ '+(pages.length>1?'Assemblage des '+pages.length+' pages…':'Envoi…');
+    let fichier,type;
+    if(pages.length===1){fichier=pages[0];type=(fichier.type||'').toLowerCase();}
+    else{fichier=await pfFusionner(pages);type='application/pdf';}
     const ext=type==='application/pdf'?'pdf':type==='image/png'?'png':'jpg';
     const id=crypto.randomUUID();
     const path='factures/'+id+'/'+Date.now()+'.'+ext;
-    const{error:upErr}=await sb.storage.from('documents-locataires').upload(path,f,{contentType:f.type||'image/jpeg',cacheControl:'0'});
-    if(upErr){echecs.push((f.name||'photo')+' : '+upErr.message);continue;}
+    if(st)st.innerHTML='⏳ Envoi…';
+    const{error:upErr}=await sb.storage.from('documents-locataires').upload(path,fichier,{contentType:type||'image/jpeg',cacheControl:'0'});
+    if(upErr)throw new Error(upErr.message);
     const adresse=sb.storage.from('documents-locataires').getPublicUrl(path).data.publicUrl;
     const jour=new Date().toISOString().slice(0,10);
     const rec={fichier_nom:'Photo '+jour+' '+id.slice(0,6)+'.'+ext,chemin_relatif:'saisie-rapide/'+id,storage_path:adresse,statut:'en_attente',compte};
     let req=sb.from('factures_a_valider').insert(rec);
     if(isAdmin())req=req.select().single();
     const{data,error}=await req;
-    if(error){echecs.push((f.name||'photo')+' : '+error.message);continue;}
+    if(error)throw new Error(error.message);
     if(data&&S.facturesAValider)S.facturesAValider.unshift(data);
-    ok++;
+    window.PF_PAGES=[];pfAfficher();
+    if(st)st.innerHTML='<div style="color:var(--green,#1D9E75)">✓ Facture envoyée'+(pages.length>1?' ('+pages.length+' pages)':'')+' dans Factures › À valider. Vous pouvez en prendre une autre.</div>';
+  }catch(e){
+    if(st)st.innerHTML='<div style="color:#C0392B">❌ '+String(e.message||e).replace(/</g,'&lt;')+' — vos pages sont conservées, réessayez.</div>';
   }
-  if(st)st.innerHTML=(ok?'<div style="color:var(--green,#1D9E75)">✓ '+ok+' facture'+(ok>1?'s envoyées':' envoyée')+' dans Factures › À valider. Vous pouvez en prendre une autre.</div>':'')
-    +echecs.map(e=>'<div style="color:#C0392B">❌ '+String(e).replace(/</g,'&lt;')+'</div>').join('');
+  if(b)b.disabled=false;
 }
 
 // Meme nettoyage de nom que cote Python (import_factures.py) pour un chemin
@@ -15415,6 +15511,17 @@ function bindAll(){
     S.modal={type:'add-wo',propId:sf.prop||null,zoneId:sf.zone||null,subId:sf.sub||null};render();
   };
   if(q('btn-add-wo-asset'))q('btn-add-wo-asset').onclick=()=>{S.modal={type:'add-wo',assetId:S.selectedAsset?.id};render();};
+  document.querySelectorAll('[data-ap-bon]').forEach(el=>el.onclick=()=>{
+    const a=S.selectedAsset;const x=aPrevoirListe(a).find(i=>i.id===el.dataset.apBon);if(!x)return;
+    const src=x.source||{};
+    const desc=[x.detail,(src.entreprise||src.date)?'Relevé sur la facture '+[src.entreprise,src.date?new Date(src.date).toLocaleDateString('fr-FR'):''].filter(Boolean).join(' du '):''].filter(Boolean).join(String.fromCharCode(10));
+    S.modal={type:'add-wo',assetId:a.id,aPrevoirId:x.id,prefill:{titre:x.titre,desc}};render();
+  });
+  document.querySelectorAll('[data-ap-retirer]').forEach(el=>el.onclick=async()=>{
+    const a=S.selectedAsset;const x=aPrevoirListe(a).find(i=>i.id===el.dataset.apRetirer);if(!x)return;
+    if(!confirm('Retirer « '+x.titre+' » de la liste À prévoir ?'))return;
+    if(await aPrevoirRetirer(a.id,x.id))render();
+  });
   if(q('btn-add-wo-here'))q('btn-add-wo-here').onclick=()=>{S.modal={type:'add-wo',assetId:S.selectedAsset?.id};render();};
   document.querySelectorAll('[data-add-wo-chantier]').forEach(el=>el.onclick=()=>{
     const c=S.chantiers.find(x=>x.id===el.dataset.addWoChantier);
@@ -17139,6 +17246,7 @@ function bindAll(){
   if(q('mc'))q('mc').onclick=closeModal;
   if(q('mc2'))q('mc2').onclick=closeModal;
   if(q('pf-main'))q('pf-main').onclick=()=>{S.modal={type:'add-facture'};render();};
+  if(q('pf-pages')){if(!S.modal.pfInit){window.PF_PAGES=[];S.modal.pfInit=true;}pfAfficher();}
   if(q('ms'))q('ms').onclick=async()=>{
     // Un seul enregistrement a la fois : un second appui pendant l'envoi d'une quittance
     // creait une deuxieme ligne (doublon de loyer du 08/12/2026).

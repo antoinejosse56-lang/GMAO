@@ -16,6 +16,13 @@ Ce script ne fait que preparer et enregistrer ; il ne supprime JAMAIS rien :
         pas une facture) : pose seulement la note correspondante, pour ne pas relire le meme fichier a chaque passage.
         --illisible        marque le fichier comme illisible
         --pas-une-facture  marque le fichier comme n'etant pas une facture
+        --vehicule <id|plaque|nom>   rattache la facture a ce vehicule (asset_id, seulement si vide)
+        --a-prevoir "Titre|Detail"   (repetable, exige --vehicule) ajoute un travail a prevoir, releve sur la facture,
+                                     dans la fiche du vehicule (assets.a_prevoir). Ce n'est PAS un bon de travaux :
+                                     aucun rappel, aucune tache, aucun compteur. Antoine le transforme en bon s'il veut.
+
+    python lecture_claude_pc.py vehicules
+        Liste (JSON) les vehicules connus (id, nom, immatriculation, marque, denomination) pour reconnaitre celui d'une facture.
 """
 import argparse
 import io
@@ -91,11 +98,71 @@ def liste():
     print(json.dumps(out, ensure_ascii=False, indent=2))
 
 
+def _norm(t):
+    return re.sub(r"[^a-z0-9]", "", (t or "").lower())
+
+
+def lire_vehicules():
+    r = requests.get(f"{URL}/rest/v1/assets", headers=H, params={
+        "select": "id,name,category,carte_grise,a_prevoir", "category": "in.(Véhicule,Bateau)"}, timeout=30)
+    r.raise_for_status()
+    return r.json()
+
+
+def vehicules():
+    out = []
+    for v in lire_vehicules():
+        cg = v.get("carte_grise") or {}
+        out.append({"id": v["id"], "nom": v["name"], "immat": cg.get("immat"), "marque": cg.get("marque"),
+                    "denomination": cg.get("denomination")})
+    print(json.dumps(out, ensure_ascii=False, indent=2))
+
+
+def trouver_vehicule(ref):
+    ref = (ref or "").strip()
+    liste_v = lire_vehicules()
+    for v in liste_v:
+        if v["id"] == ref:
+            return v
+    n = _norm(ref)
+    if not n:
+        return None
+    trouves = [v for v in liste_v if n == _norm((v.get("carte_grise") or {}).get("immat")) or n == _norm(v["name"])]
+    return trouves[0] if len(trouves) == 1 else None
+
+
+def ajouter_a_prevoir(veh, facture_id, ligne, travaux):
+    """Ajoute les travaux a prevoir dans assets.a_prevoir (sans doublon pour une meme facture et un meme titre)."""
+    import uuid
+    existants = veh.get("a_prevoir") or []
+    deja = {(((x.get("source") or {}).get("facture_id")), _norm(x.get("titre"))) for x in existants}
+    nouveaux = []
+    for t in travaux:
+        titre, _, detail = t.partition("|")
+        titre, detail = titre.strip()[:120], detail.strip()[:600]
+        if not titre or (facture_id, _norm(titre)) in deja:
+            continue
+        deja.add((facture_id, _norm(titre)))
+        nouveaux.append({
+            "id": uuid.uuid4().hex[:10], "titre": titre, "detail": detail,
+            "source": {"facture_id": facture_id, "entreprise": ligne.get("entreprise"), "date": ligne.get("date_facture"),
+                       "url": ligne.get("storage_path")},
+            "ajoute_le": date.today().isoformat(),
+        })
+    if not nouveaux:
+        return 0
+    p = requests.patch(f"{URL}/rest/v1/assets", headers={**H, "Content-Type": "application/json", "Prefer": "return=minimal"},
+                       params={"id": f"eq.{veh['id']}"}, json={"a_prevoir": existants + nouveaux}, timeout=30)
+    if p.status_code not in (200, 204):
+        sys.exit(f"echec ajout a prevoir ({p.status_code}) : {p.text[:200]}")
+    return len(nouveaux)
+
+
 def enregistrer(a):
     if not re.fullmatch(r"[0-9a-fA-F-]{36}", a.id):
         sys.exit("identifiant invalide")
     r = requests.get(f"{URL}/rest/v1/{TABLE}", headers=H, params={
-        "select": "id,entreprise,montant_ttc,date_facture,description,statut", "id": f"eq.{a.id}"}, timeout=30)
+        "select": "id,entreprise,montant_ttc,date_facture,description,statut,asset_id,storage_path", "id": f"eq.{a.id}"}, timeout=30)
     r.raise_for_status()
     rows = r.json()
     if not rows:
@@ -104,6 +171,13 @@ def enregistrer(a):
     if ligne["statut"] != "en_attente":
         sys.exit(f"ligne deja traitee (statut {ligne['statut']}) : rien modifie")
     patch = {}
+    veh = None
+    if a.vehicule:
+        veh = trouver_vehicule(a.vehicule)
+        if not veh:
+            sys.exit("vehicule introuvable ou ambigu (utiliser la commande vehicules) : rien enregistre")
+    if a.a_prevoir and not veh:
+        sys.exit("--a-prevoir exige --vehicule : rien enregistre")
     if a.illisible:
         patch["erreur_extraction"] = NOTE_ILLISIBLE
     elif a.pas_une_facture:
@@ -123,12 +197,18 @@ def enregistrer(a):
         if a.description and not ligne.get("description"):
             patch["description"] = a.description.strip()
         patch["erreur_extraction"] = NOTE_OK
+        if veh and not ligne.get("asset_id"):
+            patch["asset_id"] = veh["id"]
     # filtre statut=en_attente : jamais de modification d'une ligne validee ou rejetee entre-temps
     p = requests.patch(f"{URL}/rest/v1/{TABLE}", headers={**H, "Content-Type": "application/json", "Prefer": "return=minimal"},
                        params={"id": f"eq.{a.id}", "statut": "eq.en_attente"}, json=patch, timeout=30)
     if p.status_code not in (200, 204):
         sys.exit(f"echec enregistrement ({p.status_code}) : {p.text[:200]}")
     print("enregistre :", ", ".join(k for k in patch if k != "erreur_extraction") or "(note seulement)")
+    if veh and a.a_prevoir and not (a.illisible or a.pas_une_facture):
+        ligne_maj = {**ligne, **patch}
+        n = ajouter_a_prevoir(veh, ligne["id"], ligne_maj, a.a_prevoir)
+        print(f"a prevoir ({veh['name']}) : {n} ajoute(s)")
 
 
 if __name__ == "__main__":
@@ -143,5 +223,8 @@ if __name__ == "__main__":
     e.add_argument("--description")
     e.add_argument("--illisible", action="store_true")
     e.add_argument("--pas-une-facture", action="store_true")
+    e.add_argument("--vehicule")
+    e.add_argument("--a-prevoir", action="append")
+    sub.add_parser("vehicules")
     args = ap.parse_args()
-    liste() if args.cmd == "liste" else enregistrer(args)
+    {"liste": liste, "vehicules": vehicules}.get(args.cmd, lambda: enregistrer(args))()
