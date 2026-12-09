@@ -3076,7 +3076,7 @@ function appliquerDroitsPages(){
   if(!vueAutorisee(S.view)){S.view='mobile_home';S.modal=null;}
   if(S.fieldMode&&!vueAutorisee('locatif')){S.fieldMode=false;S.modal=null;}
   const type=S.modal?.type;
-  if((type==='add-vehicule-releve'&&!vueAutorisee('vehicles'))||(type==='add-facture'&&!vueAutorisee('factures')))S.modal=null;
+  if((type==='add-vehicule-releve'&&!vueAutorisee('vehicles'))||((type==='add-facture'||type==='photo-facture')&&!vueAutorisee('factures')))S.modal=null;
 }
 
 // Logo et nom affiches une fois connecte : J&A SAVADUR pour un compte limite a SAVADUR,
@@ -5850,7 +5850,7 @@ function renderAccueil(){
       <div class="auj-saisir">
         <div class="auj-tuiles">
           ${tuile('locatif','#1D9E75','💰','Saisie loyer',"ouvrirSaisie('loyer')")}
-          ${tuile('factures','#D35400','📸','Facture photo',"S.modal={type:'add-facture'};render()")}
+          ${tuile('factures','#D35400','📸','Facture photo',"S.modal={type:'photo-facture'};render()")}
           ${tuile('vehicles','#C0392B','⛽','Plein',"S.modal={type:'add-vehicule-releve',quickPlein:true};render()")}
           ${tuile('famille','#F39C12','🍼','Crèche',"ouvrirSaisie('creche')")}
           ${tuile('famille','#E74C3C','🏫','École',"ouvrirSaisie('ecole')")}
@@ -10714,6 +10714,28 @@ function renderModal(){
     ${mf}`;
   }
 
+  if(m.type==='photo-facture'){
+    html=`${mhd('📸 Facture en photo')}
+    <div style="font-size:12px;color:var(--text2);margin-bottom:12px;line-height:1.5">Prenez la facture en photo (ou choisissez un fichier) : rien à saisir. Elle arrive tout de suite dans <b>Factures › À valider</b> ; l'entreprise, la date et le montant sont lus automatiquement à la prochaine lecture (quelques heures au plus), puis vous vérifiez et validez.</div>
+    <div class="form-group"><label>Compte</label>
+      <select id="pf-compte">
+        <option value="savadur">🏢 J&A SAVADUR</option>
+        <option value="perso">🏠 Personnel</option>
+      </select>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
+      <button type="button" class="btn btn-p" onclick="document.getElementById('pf-camera').click()">📷 Prendre une photo</button>
+      <button type="button" class="btn" onclick="document.getElementById('pf-fichier').click()">🖼 Choisir un fichier</button>
+    </div>
+    <input type="file" accept="image/*" capture="environment" id="pf-camera" style="display:none" onchange="envoyerPhotosFacture(this)">
+    <input type="file" accept="image/*,application/pdf" multiple id="pf-fichier" style="display:none" onchange="envoyerPhotosFacture(this)">
+    <div id="pf-statut" style="font-size:12px;margin-top:12px;line-height:1.6"></div>
+    <div style="display:flex;gap:8px;justify-content:space-between;align-items:center;margin-top:16px">
+      <button type="button" class="btn btn-sm" id="pf-main">Saisir à la main plutôt</button>
+      <button class="btn" id="mc2">Fermer</button>
+    </div>`;
+  }
+
   if(m.type==='view-membre-docs'){
     const mb=S.famille.find(x=>x.id===m.membreId)||{};
     const docs=(mb.documents||[]);
@@ -14162,6 +14184,43 @@ async function uploadFacturePhoto(ownerId,fileInput){
   if(urlInput)urlInput.value=freshUrl;
   if(statusEl)statusEl.innerHTML='✓ <a href="'+freshUrl+'" target="_blank">Voir la photo</a>';
 }
+// Facture en photo (tuile « Facture photo ») : chaque photo ou PDF est rangee dans
+// documents-locataires puis enregistree dans « Factures a valider », sans rien saisir.
+// Entreprise, date et montant restent vides : ils sont lus ensuite par la lecture
+// automatique (tache Claude du PC, lecture_claude_pc.py) ; l'utilisateur peut aussi
+// les completer a la main dans la liste. Meme forme de ligne que la saisie rapide
+// (chemin_relatif saisie-rapide/..., adresse complete dans storage_path), la seule
+// que la securite de la base autorise pour un compte non administrateur.
+async function envoyerPhotosFacture(input){
+  const fichiers=[...(input.files||[])];
+  input.value='';
+  const st=document.getElementById('pf-statut');
+  if(!fichiers.length)return;
+  const compte=document.getElementById('pf-compte')?.value||'savadur';
+  let ok=0;const echecs=[];
+  for(let i=0;i<fichiers.length;i++){
+    const f=fichiers[i];
+    if(st)st.innerHTML='⏳ Envoi '+(i+1)+' / '+fichiers.length+'…';
+    const type=(f.type||'').toLowerCase();
+    const ext=type==='application/pdf'?'pdf':type==='image/png'?'png':'jpg';
+    const id=crypto.randomUUID();
+    const path='factures/'+id+'/'+Date.now()+'.'+ext;
+    const{error:upErr}=await sb.storage.from('documents-locataires').upload(path,f,{contentType:f.type||'image/jpeg',cacheControl:'0'});
+    if(upErr){echecs.push((f.name||'photo')+' : '+upErr.message);continue;}
+    const adresse=sb.storage.from('documents-locataires').getPublicUrl(path).data.publicUrl;
+    const jour=new Date().toISOString().slice(0,10);
+    const rec={fichier_nom:'Photo '+jour+' '+id.slice(0,6)+'.'+ext,chemin_relatif:'saisie-rapide/'+id,storage_path:adresse,statut:'en_attente',compte};
+    let req=sb.from('factures_a_valider').insert(rec);
+    if(isAdmin())req=req.select().single();
+    const{data,error}=await req;
+    if(error){echecs.push((f.name||'photo')+' : '+error.message);continue;}
+    if(data&&S.facturesAValider)S.facturesAValider.unshift(data);
+    ok++;
+  }
+  if(st)st.innerHTML=(ok?'<div style="color:var(--green,#1D9E75)">✓ '+ok+' facture'+(ok>1?'s envoyées':' envoyée')+' dans Factures › À valider. Vous pouvez en prendre une autre.</div>':'')
+    +echecs.map(e=>'<div style="color:#C0392B">❌ '+String(e).replace(/</g,'&lt;')+'</div>').join('');
+}
+
 // Meme nettoyage de nom que cote Python (import_factures.py) pour un chemin
 // de stockage lisible et sans caracteres interdits.
 // Supabase Storage rejette les cles contenant des caracteres non-ASCII (les
@@ -17079,6 +17138,7 @@ function bindAll(){
   if(q('mov'))q('mov').onclick=e=>{if(e.target.id==='mov')closeModal();};
   if(q('mc'))q('mc').onclick=closeModal;
   if(q('mc2'))q('mc2').onclick=closeModal;
+  if(q('pf-main'))q('pf-main').onclick=()=>{S.modal={type:'add-facture'};render();};
   if(q('ms'))q('ms').onclick=async()=>{
     // Un seul enregistrement a la fois : un second appui pendant l'envoi d'une quittance
     // creait une deuxieme ligne (doublon de loyer du 08/12/2026).

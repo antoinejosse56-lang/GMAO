@@ -58,7 +58,12 @@ def liste():
         ext = os.path.splitext(x["fichier_nom"])[1].lower()
         if ext not in (".pdf", ".jpg", ".jpeg", ".png"):
             continue
-        f = requests.get(f"{URL}/storage/v1/object/{BUCKET}/{x['storage_path']}", headers=H, timeout=60)
+        sp = x["storage_path"]
+        if sp.startswith(URL + "/storage/"):
+            # photo prise dans l'appli (tuile « Facture photo ») ou saisie rapide : adresse complete, bucket documents-locataires
+            f = requests.get(sp.split("?")[0], headers=H, timeout=60)
+        else:
+            f = requests.get(f"{URL}/storage/v1/object/{BUCKET}/{sp}", headers=H, timeout=60)
         if f.status_code != 200:
             continue
         contenu = f.content
