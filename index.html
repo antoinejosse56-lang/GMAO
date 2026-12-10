@@ -5618,9 +5618,13 @@ function renderVehicles(){
   const taux=S.taxeSejourTaux||5;const plafond=S.taxeSejourPlafond||4.60;
   const fmt=n=>new Intl.NumberFormat("fr-FR",{style:"currency",currency:"EUR"}).format(n||0);
   const year=S.resaYear||new Date().getFullYear();
+  const roomSel=S.resaRoom||'Studio'; // un seul logement a la fois : la page reste courte
   const yearBar='<div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">'
     +[2024,2025,2026,2027].map(y=>'<span class="pill '+(year===y?'active':'')+'" data-resa-year="'+y+'">'+y+'</span>').join("")
-    +'<span class="pill '+(year===0?'active':'')+'" data-resa-year="0">Tout</span></div>';
+    +'<span class="pill '+(year===0?'active':'')+'" data-resa-year="0">Tout</span>'
+    +'<span style="width:1px;height:18px;background:var(--border2);margin:0 4px"></span>'
+    +[['Studio','Studio'],['T2','T2'],['all','Les deux']].map(function(x){return '<span class="pill '+(roomSel===x[0]?'active':'')+'" data-resa-room="'+x[0]+'">'+x[1]+'</span>';}).join("")
+    +'</div>';
   const allResa=[...new Map((S.reservations||[]).map(r=>[r.id,r])).values()];
   const resas=allResa.filter(r=>year===0||(r.date_arrivee||"").startsWith(String(year)));
   const srcBadge=s=>s==="airbnb"?'<span class="badge" style="background:#FF5A5F;color:#fff;font-size:9px">Airbnb</span>'
@@ -5678,7 +5682,7 @@ function renderVehicles(){
   // Taxe séjour section - Lodgify direct only
   const resasLodgify=(S.reservations||[]).filter(r=>r.source==='lodgify'&&(r.statut!=='annule'||r.loc_directe)&&(S.resaYear===0||(r.date_arrivee||'').startsWith(String(S.resaYear||new Date().getFullYear()))));
   function taxeAuto(r){return calcTaxeSejour(r.nb_adultes||1,r.nb_nuits||1,r.montant_nuits||0,S.taxeSejourTaux||5,S.taxeSejourPlafond||4.60);}
-  const rooms=['Studio','T2'];
+  const rooms=roomSel==='all'?['Studio','T2']:[roomSel];
   const taxeTable=rooms.map(function(room){
     const items=resasLodgify.filter(r=>r.room===room);
     if(!items.length)return '';
@@ -5762,8 +5766,7 @@ function renderVehicles(){
     +'<span style="background:#E8F8F0;padding:1px 6px;border-radius:4px">≈ estimé</span> = commission moyenne (Booking ou Airbnb) appliquée automatiquement, à vérifier'
   +'</div>'
   +yearBar
-  +roomTable(resas.filter(r=>r.room==="Studio"),"Studio")
-  +roomTable(resas.filter(r=>r.room==="T2"),"T2")
+  +rooms.map(function(rm){return roomTable(resas.filter(r=>r.room===rm),rm);}).join("")
   +(menageTable?'<h3 style="margin:20px 0 10px">Suivi ménage</h3>'+menageTable:'')
   +(resasLodgify.length?'<h3 style="margin:20px 0 10px">Déclaration taxe de séjour</h3>'+taxeTable:'');
 }
@@ -5915,6 +5918,41 @@ function aujourdhuiPlusTard(){
   return lignes;
 }
 
+// Arrivees, departs et menages Turno des 7 prochains jours (lecture seule, tout vient de GMAO)
+function aujourdhuiSemaine(){
+  if(!vueAutorisee('reservations'))return '';
+  const jours=[0,1,2,3,4,5,6].map(jourDans);
+  const resas=(S.reservations||[]).filter(r=>!resaInactive(r)&&!resaBloquee(r)&&(r.guest_name||'').trim());
+  const toutes=new Map((S.reservations||[]).map(r=>[r.id,r]));
+  const missions=(S.menageMissions||[]).filter(m=>m.statut!=='annulee'&&!m.doublon_de);
+  const nom=r=>{const n=(r.guest_name||'').trim();return n&&!n.includes('***')?n:'Voyageur';};
+  const piece=r=>r.room==='T2'?'T2':'Studio';
+  const ligne=(ico,html,alerte)=>`<div style="display:flex;gap:8px;align-items:baseline;padding:2px 0;font-size:13px${alerte?';color:var(--red-text)':''}"><span style="flex:0 0 18px">${ico}</span><div style="min-width:0;overflow-wrap:anywhere">${html}</div></div>`;
+  const titreJour=(d,i)=>{
+    const t=new Date(d+'T00:00:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long'});
+    return (i===0?'Aujourd’hui':i===1?'Demain':t.charAt(0).toUpperCase()+t.slice(1))+(i<2?' <span style="font-weight:400;color:var(--text2)">· '+t+'</span>':'');
+  };
+  const blocs=jours.map((d,i)=>{
+    const arr=resas.filter(r=>(r.date_arrivee||'').slice(0,10)===d).sort((a,b)=>piece(a).localeCompare(piece(b)));
+    const dep=resas.filter(r=>(r.date_depart||'').slice(0,10)===d).sort((a,b)=>piece(a).localeCompare(piece(b)));
+    const men=missions.filter(m=>m.date_mission===d).sort((a,b)=>(a.heure_debut||'').localeCompare(b.heure_debut||'')||(a.room||'').localeCompare(b.room||''));
+    if(!arr.length&&!dep.length&&!men.length)return '';
+    const lignes=[
+      ...dep.map(r=>ligne('↗️','<b>Départ '+piece(r)+'</b> · '+escSig(nom(r)))),
+      ...arr.map(r=>ligne('↘️','<b>Arrivée '+piece(r)+'</b> · '+escSig(nom(r))+(r.nb_nuits?' · '+r.nb_nuits+' nuit'+(r.nb_nuits>1?'s':''):''))),
+      ...men.map(m=>{
+        const r=m.reservation_id?toutes.get(m.reservation_id):null;
+        const orpheline=r&&(resaInactive(r)||resaBloquee(r));
+        const qui=m.agent?escSig(m.agent):'<b style="color:var(--red-text)">non assigné</b>';
+        return ligne('🧹','<b>Ménage '+(m.room||'')+'</b>'+(m.heure_debut?' '+escSig(m.heure_debut):'')+' · '+qui
+          +(orpheline?' · <b>réservation annulée, à retirer dans Turno</b>':''),orpheline);
+      })
+    ].join('');
+    return `<div style="padding:6px 0;${i?'border-top:0.5px solid var(--border)':''}"><div style="font-size:12px;font-weight:600;margin-bottom:2px">${titreJour(d,i)}</div>${lignes}</div>`;
+  }).join('');
+  return `<div class="card" style="margin-bottom:12px"><div class="sec" style="margin-top:0">📅 7 prochains jours · arrivées, départs et ménages Turno</div>${blocs||'<div style="font-size:12px;color:var(--text2)">Rien de prévu cette semaine.</div>'}</div>`;
+}
+
 function renderAccueil(){
   const admin=isAdmin();
   const choix=admin?(S.aujCompte||'tout'):'tout';
@@ -5951,6 +5989,7 @@ function renderAccueil(){
         </div>
       </div>
       <div class="auj-listes">
+        ${aujourdhuiSemaine()}
         ${bloc('Urgent',lignes.filter(l=>l.urgent),'auj-rouge')}
         ${bloc('À faire',lignes.filter(l=>!l.urgent))}
         ${lignes.length?'':'<div class="card" style="text-align:center;color:var(--text2);padding:22px">✅ Rien à faire pour l’instant.</div>'}
@@ -15536,6 +15575,7 @@ function bindAll(){
     btnSync.textContent='\uD83D\uDD04 Sync Lodgify';
   };
   document.querySelectorAll('[data-resa-year]').forEach(el=>el.onclick=()=>{S.resaYear=parseInt(el.dataset.resaYear);render();});
+  document.querySelectorAll('[data-resa-room]').forEach(el=>el.onclick=()=>{S.resaRoom=el.dataset.resaRoom;render();});
   document.querySelectorAll('[data-edit-resa]').forEach(el=>el.onclick=()=>{const r=S.reservations.find(x=>x.id===el.dataset.editResa);if(!r)return;S.modal={type:'edit-resa',resa:r};render();});
   document.querySelectorAll('[data-facture-resa]').forEach(el=>el.onclick=async()=>{
     const r=S.reservations.find(x=>x.id===el.dataset.factureResa);

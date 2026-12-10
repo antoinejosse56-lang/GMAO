@@ -9,6 +9,9 @@ email (une seule fois par nouvelle liste d'anomalies) si quelque chose ne colle 
     chevauchent une (changement de dates probable).
  4. FANTOME : reservation GMAO 'booking' confirmee que Lodgify ne connait pas du tout (mauvaise chambre,
     doublon ou erreur d'import).
+ 5. MENAGE TURNO A RETIRER : mission Turno encore active (a la derniere lecture de Turno) alors que la reservation
+    du depart est annulee, que c'est une periode bloquee ('Closed Period') ou un sejour sans menage voulu
+    (SANS_MENAGE). Turno n'est jamais modifie : il faut retirer la mission a la main dans Turno.
 
 Les demandes en attente ('Open') et les calendriers Airbnb synchronises (absents de l'API) ne declenchent rien.
 Lecture seule sur Lodgify ; seule ecriture : la cle 'lodgify_check_hash' dans app_config (anti-doublon d'email).
@@ -26,6 +29,8 @@ import lodgify_api as L
 
 OWNER_EMAIL = "antoinejosse56@gmail.com"
 INACTIF = ("annule", "ferme")
+# Sejours pour lesquels aucune prestation Turno ne doit exister (fragments du nom du voyageur, en minuscules)
+SANS_MENAGE = ("manon doyen",)
 
 
 def log(msg):
@@ -88,6 +93,44 @@ def anomalies(bookings, rows):
     return out
 
 
+def sans_menage(r):
+    nom = (r.get("guest_name") or "").lower()
+    return L.est_bloque(r) or any(k in nom for k in SANS_MENAGE)
+
+
+def anomalies_menage(rows, missions):
+    """Missions Turno actives qui ne devraient plus exister (reservation annulee, periode bloquee, sejour sans menage).
+    Seules les missions vues a la derniere lecture de Turno comptent (les autres ont disparu de Turno)."""
+    out = []
+    if not missions:
+        return out
+    derniere = max(m["vue_le"] for m in missions if m.get("vue_le"))
+    today = date.today().isoformat()
+    par_depart = {}
+    for r in rows:
+        par_depart.setdefault((r.get("date_depart"), r.get("room")), []).append(r)
+    for m in missions:
+        if m.get("statut") not in ("assignee", "non_assignee") or m.get("doublon_de"):
+            continue
+        if m["date_mission"] < today or (m.get("vue_le") or "") < derniere[:13]:  # meme heure que la derniere lecture
+            continue
+        resas = par_depart.get((m["date_mission"], m["room"]), [])
+        if not resas:
+            continue
+        actives = [r for r in resas if (r.get("statut") or "confirmed") not in INACTIF]
+        d = m["date_mission"]
+        txt = f"mission Turno #{m['turno_id']} du {d[8:10]}/{d[5:7]}/{d[:4]} ({m['room']}, {m.get('agent') or 'non assignee'})"
+        if not actives:
+            r = resas[0]
+            out.append(("MENAGE TURNO A RETIRER",
+                        f"{txt} : la reservation {r.get('guest_name', '')[:30]} est annulee, retirer la mission dans Turno"))
+        elif all(sans_menage(r) for r in actives):
+            r = actives[0]
+            motif = "periode bloquee" if L.est_bloque(r) else f"sejour {r.get('guest_name', '')[:30]} sans menage"
+            out.append(("MENAGE TURNO A RETIRER", f"{txt} : {motif}, aucune prestation voulue"))
+    return out
+
+
 def sb_get_config(key):
     r = requests.get(f"{L.SUPABASE_URL}/rest/v1/app_config", params={"select": "value", "key": f"eq.{key}"}, headers=L.SB, timeout=15)
     r.raise_for_status()
@@ -143,6 +186,13 @@ def main():
         return 1
     rows = L.gmao_reservations(date.today().isoformat())
     items = anomalies(bookings, rows)
+    try:
+        r = requests.get(f"{L.SUPABASE_URL}/rest/v1/menage_missions", headers=L.SB, timeout=30, params={
+            "select": "turno_id,room,date_mission,agent,statut,doublon_de,vue_le", "date_mission": f"gte.{date.today().isoformat()}"})
+        r.raise_for_status()
+        items += anomalies_menage(rows, r.json())
+    except Exception as e:
+        log(f"Controle des missions Turno ignore ({type(e).__name__}).")
     log(f"{len(bookings)} reservation(s) Lodgify, {len(rows)} GMAO a venir : {len(items)} anomalie(s).")
     for t, d in items:
         log(f"  [{t}] {d}")

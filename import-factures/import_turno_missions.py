@@ -34,6 +34,7 @@ HW = {**H, "Content-Type": "application/json", "Prefer": "resolution=merge-dupli
 
 MOIS = {"janvier": 1, "février": 2, "fevrier": 2, "mars": 3, "avril": 4, "mai": 5, "juin": 6, "juillet": 7, "août": 8,
         "aout": 8, "septembre": 9, "octobre": 10, "novembre": 11, "décembre": 12, "decembre": 12}
+SANS_MENAGE = ("manon doyen",)  # sejours sans prestation Turno voulue (avec les periodes bloquees)
 ALERTE_JOURS = 7  # missions non assignees a moins de 7 jours : mises en avant
 
 
@@ -134,7 +135,7 @@ def main():
     for (d, rm), lst in sorted(par_depart.items()):
         if d >= today and (d, rm) not in avec:
             for r in lst:
-                if not est_bloque(r):
+                if not est_bloque(r) and not any(k in r["guest_name"].lower() for k in SANS_MENAGE):
                     log(f"  {d} {rm} {r['guest_name'][:30]}")
     log("\n== NON ASSIGNEES (toutes dates, hors doublons) ==")
     log("  " + ", ".join(f"{m['date_mission'][5:]} {m['room']}" for m in sorted(actives, key=lambda m: m['date_mission'])
