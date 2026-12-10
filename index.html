@@ -5136,20 +5136,35 @@ function renderChantiers(){
     <span class="pill ${cf.status==='termine'?'active':''}" data-chantier-status="termine">Terminés</span>
     <span class="pill ${cf.status==='all'?'active':''}" data-chantier-status="all">Tous</span>
   </div>`;
-  const html=chantiers.map(c=>{
+  // Totaux propres d'un chantier (BT, factures et devis directs)
+  const totauxChantier=c=>{
     const wos=S.workOrders.filter(w=>w.chantier_id===c.id);
     const factsDirectes=S.factures.filter(f=>f.chantier_id===c.id&&!f.wo_id);
     const devisDirects=(S.devis||[]).filter(d=>d.chantier_id===c.id&&!d.wo_id);
-    const totalDevis=wos.reduce((s,w)=>s+parseFloat(w.devis_montant||0),0)
-      +devisDirects.filter(d=>d.retenu).reduce((s,d)=>s+parseFloat(d.montant_ttc||0),0);
-    const totalReel=wos.reduce((s,w)=>s+S.factures.filter(f=>f.wo_id===w.id).reduce((ss,f)=>ss+parseFloat(f.montant_ttc||0),0),0)
-      +factsDirectes.reduce((s,f)=>s+parseFloat(f.montant_ttc||0),0);
+    return {
+      totalDevis:wos.reduce((s,w)=>s+parseFloat(w.devis_montant||0),0)
+        +devisDirects.filter(d=>d.retenu).reduce((s,d)=>s+parseFloat(d.montant_ttc||0),0),
+      totalReel:wos.reduce((s,w)=>s+S.factures.filter(f=>f.wo_id===w.id).reduce((ss,f)=>ss+parseFloat(f.montant_ttc||0),0),0)
+        +factsDirectes.reduce((s,f)=>s+parseFloat(f.montant_ttc||0),0)
+    };
+  };
+  // Sous-chantiers (parent_id) : affiches dans la carte du chantier parent, dont ils comptent dans les totaux
+  const enfantsDe=c=>chantiersAll.filter(x=>x.parent_id===c.id);
+  const carte=(c,sous)=>{
+    const wos=S.workOrders.filter(w=>w.chantier_id===c.id);
+    const factsDirectes=S.factures.filter(f=>f.chantier_id===c.id&&!f.wo_id);
+    const devisDirects=(S.devis||[]).filter(d=>d.chantier_id===c.id&&!d.wo_id);
+    const kids=sous?[]:enfantsDe(c);
+    const tProp=totauxChantier(c);
+    const tKids=kids.reduce((a,k)=>{const t=totauxChantier(k);return {totalDevis:a.totalDevis+t.totalDevis,totalReel:a.totalReel+t.totalReel};},{totalDevis:0,totalReel:0});
+    const totalDevis=tProp.totalDevis+tKids.totalDevis;
+    const totalReel=tProp.totalReel+tKids.totalReel;
     const ecart=totalReel-totalDevis;
     const periode=[c.date_debut?dateLabel(c.date_debut):'',c.date_fin?dateLabel(c.date_fin):''].filter(Boolean).join(' → ');
-    return `<div class="card" style="margin-bottom:14px">
+    return `<div class="card" style="margin-bottom:14px${sous?';margin-left:18px;margin-top:14px;border-left:3px solid var(--border2)':''}">
       <div style="display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:8px">
         <div>
-          <div style="font-size:15px;font-weight:600">🏗️ ${c.nom}</div>
+          <div style="font-size:15px;font-weight:600">${sous?'↳ ':''}🏗️ ${c.nom}</div>
           ${c.bien?`<div style="font-size:11px;color:var(--text2);margin-top:1px">🏠 ${c.bien}</div>`:''}
           ${periode?`<div style="font-size:11px;color:var(--text2);margin-top:1px">📅 ${periode}</div>`:''}
           ${c.description?`<div style="font-size:12px;color:var(--text2);margin-top:2px">${c.description}</div>`:''}
@@ -5162,7 +5177,7 @@ function renderChantiers(){
       </div>
       ${(totalDevis>0||totalReel>0)?`<div style="display:flex;gap:16px;flex-wrap:wrap;padding:10px;background:var(--bg2);border-radius:var(--radius);margin-bottom:10px;font-size:12px">
         <div><span style="color:var(--text2)">Devis cumulé :</span> <b>${totalDevis.toFixed(2)} €</b></div>
-        <div><span style="color:var(--text2)">Factures reçues :</span> <b>${totalReel.toFixed(2)} €</b></div>
+        <div><span style="color:var(--text2)">Factures reçues :</span> <b>${totalReel.toFixed(2)} €</b>${tKids.totalReel>0?` <span style="color:var(--text2)">(dont sous-chantiers ${tKids.totalReel.toFixed(2)} €)</span>`:''}</div>
         <div><span style="color:var(--text2)">Écart :</span> <b style="color:${ecart>0?'var(--red)':'var(--green)'}">${ecart>0?'+':''}${ecart.toFixed(2)} €</b></div>
       </div>`:''}
       <div class="sec" style="margin-bottom:6px;display:flex;align-items:center;justify-content:space-between">
@@ -5197,8 +5212,10 @@ function renderChantiers(){
           ${d.document_url?`<a href="${d.document_url}" target="_blank" class="btn btn-sm">👁 Voir</a>`:''}
           <button class="btn btn-sm" data-link-devis-bt="${d.id}" data-chantier-id="${c.id}" title="Associer ce devis à un bon de travaux">✎</button>
         </div>`).join('')}`:''}
+      ${kids.map(k=>carte(k,true)).join('')}
     </div>`;
-  }).join('');
+  };
+  const html=chantiers.filter(c=>!c.parent_id||!chantiersAll.some(p=>p.id===c.parent_id)).map(c=>carte(c,false)).join('');
   return tabBar+filterBar+html+(chantiers.length===0?'<div style="text-align:center;padding:30px;color:var(--text2)">Aucun chantier pour ce filtre.</div>':'');
 }
 
@@ -10314,6 +10331,12 @@ function renderModal(){
         ${(()=>{const opts=[];S.topology.properties.forEach(p=>{opts.push('<option value="'+p.name+'"'+(c.bien===p.name?' selected':'')+'>'+p.name+'</option>');(p.zones||[]).forEach(z=>{const zv=p.name+' - '+z.name;opts.push('<option value="'+zv+'"'+(c.bien===zv?' selected':'')+'>&nbsp;&nbsp;'+p.name+' &rsaquo; '+z.name+'</option>');(z.subZones||[]).forEach(s=>{const sv=p.name+' - '+z.name+' - '+s.name;opts.push('<option value="'+sv+'"'+(c.bien===sv?' selected':'')+'>&nbsp;&nbsp;&nbsp;&nbsp;'+p.name+' &rsaquo; '+z.name+' &rsaquo; '+s.name+'</option>');});});});return opts.join('');})()}
       </select>
     </div>
+    <div class="form-group"><label>Sous-chantier de</label>
+      <select id="m-chparent">
+        <option value="">— Chantier principal —</option>
+        ${(S.chantiers||[]).filter(x=>x.id!==c.id&&!x.parent_id).sort((a,b)=>a.nom.localeCompare(b.nom)).map(x=>`<option value="${x.id}" ${c.parent_id===x.id?'selected':''}>${x.nom}</option>`).join('')}
+      </select>
+    </div>
     <div class="form-group"><label>Description</label><textarea id="m-chdesc">${c.description||''}</textarea></div>
     <div class="g2c">
       <div class="form-group"><label>Date de début</label><input id="m-chdebut" type="date" value="${c.date_debut||''}"></div>
@@ -13384,6 +13407,7 @@ async function saveModal(){
     const rec={
       nom,
       bien:q('m-chbien')?.value||null,
+      parent_id:q('m-chparent')?.value||null,
       description:q('m-chdesc')?.value||null,
       date_debut:q('m-chdebut')?.value||null,
       date_fin:q('m-chfin')?.value||null,
