@@ -495,7 +495,7 @@ const FAMILLE_DOC_TYPES=['Passeport','Carte nationale d\'identité','Permis de c
 // impôts (par année), banque (BNP / CMB / CA56, par année), prêts, assurances... Le classement est
 // calculé à l'affichage à partir du titre : aucune donnée stockée n'est modifiée. Un champ `annee`
 // éventuel sur le document (ajouté à la main) l'emporte sur l'année lue dans le titre.
-const FDOC_CATS=[['Papiers d\'identité','🪪'],['Impôts','🧾'],['Banque','🏦'],['Prêts','🏠'],['Assurances & santé','🛡️'],['Garanties & notices','📦'],['Budget & patrimoine','📊'],['Autres','📁']];
+const FDOC_CATS=[['Papiers d\'identité','🪪'],['Impôts','🧾'],['Banque','🏦'],['Prêts','🏠'],['Assurances & santé','🛡️'],['Garanties & notices','📦'],['Budget & patrimoine','📊'],['Scolarité & crèche','🏫'],['Autres','📁']];
 const FDOC_BANQUES=['BNP','CMB','CA56','Autres banques'];
 function fdocNorm(s){return String(s||'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase();}
 function fdocEsc(s){return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
@@ -510,6 +510,8 @@ function fdocClasse(d){
   const R=(cat,sous,parAnnee,label)=>({cat,sous:sous||'',annee:parAnnee?annee():null,label:label||nom,tag,titre:type});
   if(/^(passeport|carte nationale|permis de conduire|carte vitale|carte de sejour|acte de naissance|livret de famille)/.test(t))return R('Papiers d\'identité','',false,type);
   if(/impot|foncier|foncieres/.test(n))return R('Impôts','',true);
+  // Factures, avis, contrats et courriers de la Ville de Lorient (périscolaire, crèche) : dossier par année.
+  if(/ville de lorient|centre de loisirs|contrat d.accueil/.test(t))return R('Scolarité & crèche','',true);
   // Prêts classés par bien financé (réponses d'Antoine du 09/12/2026) ; le titre d'origine reste en info-bulle.
   if(/\bpret 3\b/.test(n))return R('Prêts','5 rue Jean Martin (Vannes)',false,'Prêt BNP 205 000 € — 1,8 %, depuis 2017 (plan de remboursement)');
   if(/\bpret 2\b/.test(n))return R('Prêts','Bouvet',false,'Prêt BNP 148 000 € — 1,8 %, jusqu\'en 2043 (plan de remboursement)');
@@ -9174,6 +9176,78 @@ function renderCompteRecupCard(d,fmtE){
   +'</div>';
 }
 
+// Onglet « Frais enfants » : factures de la Ville de Lorient (périscolaire de Jules, crèche de Zoé)
+// totalisées par année puis par mois (mois de début de période), avec nombre et prix des repas.
+// Table frais_enfants (add_frais_enfants.sql), chargée à l'ouverture de l'onglet.
+function renderFraisEnfants(tabBar){
+  if(S.fraisEnfants===undefined){
+    S.fraisEnfants=null;
+    sb.from('frais_enfants').select('*').order('periode_debut').then(r=>{
+      if(r.error)console.warn('Table frais_enfants non disponible:',r.error.message);
+      S.fraisEnfants=r.error?[]:(r.data||[]);
+      if(S.view==='famille'&&S.familleTab==='frais')render();
+    });
+  }
+  if(!S.fraisEnfants)return tabBar+'<div class="card" style="color:var(--text2)">Chargement…</div>';
+  const eur=n=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',minimumFractionDigits:2}).format(n||0);
+  const nb=n=>new Intl.NumberFormat('fr-FR',{maximumFractionDigits:2}).format(n);
+  const MOIS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
+  const LIBC={repas_scolaire:'Repas scolaires',repas_clsh:'Repas centre de loisirs',repas_majore:'Repas majorés',accueil:'Accueil matin/soir',sortie:'Classe découverte'};
+  const agg=rows=>{
+    const o={total:0,n:rows.length,cat:{}};
+    rows.forEach(r=>{
+      o.total+=+r.total_ttc;
+      (r.lignes||[]).forEach(l=>{
+        const c=o.cat[l.categorie]||(o.cat[l.categorie]={nb:0,montant:0,tarifs:new Set()});
+        c.nb+=+l.nombre;c.montant+=+l.montant;c.tarifs.add(+l.tarif);
+      });
+    });
+    return o;
+  };
+  // « 16 × 5,60 € = 89,60 € » ; tarif moyen si le prix a changé dans la période
+  const repas=c=>{
+    if(!c)return '<span style="color:var(--text2)">—</span>';
+    const t=[...c.tarifs];
+    return nb(c.nb)+' × '+(t.length===1?eur(t[0]):'≈ '+eur(c.montant/c.nb))+'<br><b>'+eur(c.montant)+'</b>';
+  };
+  const autres=o=>{
+    const l=['repas_majore','sortie'].filter(k=>o.cat[k]).map(k=>LIBC[k]+' '+nb(o.cat[k].nb)+' × '+(o.cat[k].tarifs.size===1?eur([...o.cat[k].tarifs][0]):'≈ '+eur(o.cat[k].montant/o.cat[k].nb)));
+    return l.length?l.join('<br>'):'<span style="color:var(--text2)">—</span>';
+  };
+  const accueil=o=>o.cat.accueil?'<b>'+eur(o.cat.accueil.montant)+'</b>':'<span style="color:var(--text2)">—</span>';
+  const cellStyle='padding:5px 8px;border-bottom:0.5px solid var(--border2);vertical-align:top;font-size:12px';
+  const html=[...new Set(S.fraisEnfants.map(r=>r.famille_id))].map(fid=>{
+    const mb=(S.famille||[]).find(m=>m.id===fid);
+    const rows=S.fraisEnfants.filter(r=>r.famille_id===fid);
+    const detaille=rows.some(r=>(r.lignes||[]).length);
+    const tot=agg(rows);
+    const annees=[...new Set(rows.map(r=>r.periode_debut.slice(0,4)))].sort().reverse();
+    const parAn=annees.map((a,i)=>{
+      const ra=rows.filter(r=>r.periode_debut.slice(0,4)===a);
+      const ag=agg(ra);
+      const mois=[...new Set(ra.map(r=>r.periode_debut.slice(0,7)))].sort();
+      const lignes=mois.map(m=>{
+        const rm=ra.filter(r=>r.periode_debut.slice(0,7)===m);const am=agg(rm);
+        const nom=MOIS[+m.slice(5)-1]+(rm.some(r=>r.periode_fin.slice(0,7)!==m)?' (période étendue)':'');
+        return '<tr><td style="'+cellStyle+'">'+nom+(rm.length>1?' <span style="color:var(--text2)">('+rm.length+' factures)</span>':'')+'</td><td style="'+cellStyle+';text-align:right"><b>'+eur(am.total)+'</b></td>'
+          +(detaille?'<td style="'+cellStyle+'">'+repas(am.cat.repas_scolaire)+'</td><td style="'+cellStyle+'">'+repas(am.cat.repas_clsh)+'</td><td style="'+cellStyle+';text-align:right">'+accueil(am)+'</td><td style="'+cellStyle+'">'+autres(am)+'</td>':'')+'</tr>';
+      }).join('');
+      const pied='<tr style="background:var(--bg2)"><td style="'+cellStyle+'"><b>Total '+a+'</b></td><td style="'+cellStyle+';text-align:right"><b>'+eur(ag.total)+'</b></td>'
+        +(detaille?'<td style="'+cellStyle+'">'+repas(ag.cat.repas_scolaire)+'</td><td style="'+cellStyle+'">'+repas(ag.cat.repas_clsh)+'</td><td style="'+cellStyle+';text-align:right">'+accueil(ag)+'</td><td style="'+cellStyle+'">'+autres(ag)+'</td>':'')+'</tr>';
+      const entete='<tr style="text-align:left;color:var(--text2);font-size:11px"><th style="padding:5px 8px">Mois</th><th style="padding:5px 8px;text-align:right">Total</th>'
+        +(detaille?'<th style="padding:5px 8px">Repas scolaires</th><th style="padding:5px 8px">Repas centre de loisirs</th><th style="padding:5px 8px;text-align:right">Accueil matin/soir</th><th style="padding:5px 8px">Autres</th>':'')+'</tr>';
+      return '<details '+(i===0?'open':'')+' style="margin:8px 0;border:0.5px solid var(--border2);border-radius:var(--radius);padding:2px 10px">'
+        +'<summary style="cursor:pointer;padding:8px 2px;font-size:14px;font-weight:600">📅 '+a+' — '+eur(ag.total)+' <span style="font-weight:400;color:var(--text2);font-size:12px">('+ag.n+' facture'+(ag.n>1?'s':'')+(ag.cat.repas_scolaire?' · '+nb(ag.cat.repas_scolaire.nb)+' repas scolaires':'')+(ag.cat.repas_clsh?' · '+nb(ag.cat.repas_clsh.nb)+' repas centre de loisirs':'')+')</span></summary>'
+        +'<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse">'+entete+lignes+pied+'</table></div></details>';
+    }).join('');
+    return '<div class="card"><div style="font-weight:600;font-size:15px">'+fdocEsc((mb?.prenom||'')+' '+(mb?.nom||''))
+      +' <span style="font-weight:400;font-size:12px;color:var(--text2)">· '+(detaille?'périscolaire, restauration et centre de loisirs':'crèche')+'</span></div>'
+      +'<div style="font-size:12px;color:var(--text2);margin:2px 0 6px">'+tot.n+' factures de la Ville de Lorient · total '+eur(tot.total)+(tot.cat.repas_scolaire?' · '+nb(tot.cat.repas_scolaire.nb)+' repas scolaires':'')+'</div>'
+      +parAn+'</div>';
+  }).join('');
+  return tabBar+(html||'<div class="card" style="color:var(--text2)">Aucune facture enregistrée.</div>')
+    +'<div style="font-size:11px;color:var(--text2);margin-top:6px">Montants TTC par mois de consommation (mois de début de période pour les factures d’été). Détail des lignes lu sur les factures ; le détail des heures de crèche n’est pas repris.</div>';
+}
 function renderFamille(){
   const membres=S.famille||[];
   const fTab=S.familleTab||'membres';
@@ -9187,10 +9261,12 @@ function renderFamille(){
     +'<div class="tab '+(fTab==='membres'?'active':'')+'" data-ftab="membres">&#128100; Membres</div>'
     +'<div class="tab '+(fTab==='creche'?'active':'')+'" data-ftab="creche">&#128118; Cr\u00e8che</div>'
     +'<div class="tab '+(fTab==='ecole'?'active':'')+'" data-ftab="ecole">&#127979; \u00c9cole</div>'
+    +'<div class="tab '+(fTab==='frais'?'active':'')+'" data-ftab="frais">&#129529; Frais enfants</div>'
     +(isAdmin()?'<div class="tab '+(fTab==='salaire'?'active':'')+'" data-ftab="salaire">&#128176; Salaire</div>':'')
     +(isAdmin()?'<div class="tab '+(fTab==='remsalaire'?'active':'')+'" data-ftab="remsalaire">&#9875; Rem\'Salaire</div>':'')
     +'</div>';
 
+  if(fTab==='frais') return renderFraisEnfants(tabBar);
   if(fTab==='salaire'&&isAdmin()) return renderSalaireTab(tabBar);
   // Rem'Salaire (suivi variable remorquage : voyages, JS, r\u00e9cup/CET) vit dans
   // son propre d\u00e9p\u00f4t/Supabase s\u00e9par\u00e9 de GMAO Pro ; on l'affiche ici juste en

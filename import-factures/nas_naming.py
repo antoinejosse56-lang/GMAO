@@ -5,10 +5,15 @@ que les 3 circuits d'archivage (upload direct dans l'appli, ou mail -> dossier
 de transit -> validation) rangent leurs fichiers de facon identique :
 <root>/<bien (ou Vehicules/<nom equipement> si pas de bien)>/<Factures|
 Devis|Documents>/<annee>.<mois>.<Entreprise>.<Description>.ext
+Les FACTURES ont un niveau de plus (regle d'Antoine du 11/12/2026) :
+<SAVADUR ou PERSO>/<bien>/<zone>/Factures/<fournisseur ou artisan>/<fichier>
+(voir dest_facture) - un seul exemplaire par facture, jamais de doublon.
 Pas de type de travaux/motif en sous-dossier, et pas de bien repete dans le nom
 du fichier (deja porte par le dossier) - un seul niveau de tri par logement.
 """
+import os
 import re
+import unicodedata
 from pathlib import Path
 
 
@@ -65,6 +70,53 @@ def dest_filename(ext, date_str, entreprise, description, fallback="Facture"):
         sanitize_filename(description) if description else fallback,
     ]
     return ".".join(parts) + ext
+
+
+# Une meme entreprise s'ecrit parfois de plusieurs facons dans le GMAO : une seule
+# cle (lettres et chiffres, sans accent ni casse) pointe vers un seul dossier.
+FOURNISSEUR_DOSSIERS = {
+    "yohanncharlot": "Yohann Charlot", "charlotyohann": "Yohann Charlot",
+    "booking": "Booking", "bookingcom": "Booking",
+    "mckaycouverture": "MC KAY Couverture", "mckaycouvertures": "MC KAY Couverture",
+    "ciedesdeboucheurs": "Cie des déboucheurs", "lacompagniedesdeboucheurs": "Cie des déboucheurs",
+    "electrodepot": "Electro Depot",
+    "mc2": "MC2 Expertise", "mc2expertise": "MC2 Expertise",
+    "areasdommagesareasvie": "AREAS Assurances", "areasassurances": "AREAS Assurances",
+    "eiamdbeneteausylvain": "AMD", "amd": "AMD",
+    "dgfip": "DGFiP", "centrefinancespubliques": "DGFiP", "impots": "DGFiP",
+    "kevinallain": "Kevin Allain", "allainkevin": "Kevin Allain",
+    "greffetribunalcommerce": "Greffe du Tribunal de Commerce", "greffedutribunaldecommerce": "Greffe du Tribunal de Commerce",
+    "bricotravo": "Brico Travo",
+    "atlanticchaudfroid": "Atlantic Chaud Froid", "atlantiquechaudfroid": "Atlantic Chaud Froid", "atlanticchaudfrois": "Atlantic Chaud Froid",
+}
+
+
+def cle_fournisseur(nom):
+    s = unicodedata.normalize("NFKD", nom or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]", "", s)
+
+
+def dossier_fournisseur(parent, entreprise):
+    """Nom du sous-dossier fournisseur/artisan : alias connu, sinon dossier deja present
+    qui porte la meme cle (casse, accents, tirets ignores), sinon le nom nettoye."""
+    cle = cle_fournisseur(entreprise)
+    if not cle:
+        return "Fournisseur inconnu"
+    if cle in FOURNISSEUR_DOSSIERS:
+        return sanitize_filename(FOURNISSEUR_DOSSIERS[cle])
+    try:
+        for nom in os.listdir(parent):
+            if cle_fournisseur(nom) == cle and os.path.isdir(os.path.join(parent, nom)):
+                return nom
+    except OSError:
+        pass
+    return sanitize_filename(entreprise)
+
+
+def dest_facture(root, ext, date_str, entreprise, description, bien=None, equipment=None):
+    """<root>/<bien>/<zone>/Factures/<fournisseur>/<annee>.<mois>.<Entreprise>.<Description>.ext"""
+    dossier = dest_folder(root, "Factures", bien=bien, equipment=equipment)
+    return dossier / dossier_fournisseur(dossier, entreprise) / dest_filename(ext, date_str, entreprise, description)
 
 
 def dubail_filter(s):

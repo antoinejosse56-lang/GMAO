@@ -56,7 +56,7 @@ from requests.exceptions import HTTPError
 from requests.utils import quote
 from urllib3.util.retry import Retry
 
-from nas_naming import sanitize_filename, year_month, dest_folder, dest_filename, equipment_name_for, is_savadur_for, dubail_filter
+from nas_naming import sanitize_filename, year_month, dest_folder, dest_filename, dest_facture, equipment_name_for, is_savadur_for, dubail_filter
 
 load_dotenv()
 
@@ -194,9 +194,8 @@ def documents_locataires_dest(path, cls):
         equipment = None if bien else equipment_name_for(f.get("asset_id"), None, cls["assets"])
         is_savadur = (f["compte"] == "savadur") if f.get("compte") else is_savadur_for(bien, f.get("asset_id"), cls["assets"])
         root = NAS_SAVADUR_PATH if is_savadur else NAS_PERSO_PATH
-        dest = dest_folder(root, "Factures", bien=bien, equipment=equipment) / dest_filename(
-            ext, f.get("date"), f.get("fournisseur"), f.get("description")
-        )
+        dest = dest_facture(root, ext, f.get("date"), f.get("fournisseur"), f.get("description"),
+                            bien=bien, equipment=equipment)
         return root, dest
 
     return None, None
@@ -476,6 +475,10 @@ def destination(bucket, path, cls):
             nom_complet = f"{m.get('prenom') or ''} {m.get('nom') or ''}".strip() or "Sans nom"
             root = NAS_PERSO_PATH
             dest = dest_folder(root, "Documents", equipment=nom_complet, equipment_kind="Famille") / nom_fichier
+            if (row.get("type") or "").startswith("Facture Ville de Lorient"):
+                # Factures scolaires/creche : Famille/<enfant>/Factures Ville de Lorient/<annee>/
+                an = (row.get("date_document") or "")[:4] or "Sans date"
+                dest = dest.parent.parent / "Factures Ville de Lorient" / an / nom_fichier
         else:
             asset = cls["assets"].get(row["asset_id"]) or {}
             root = NAS_SAVADUR_PATH if cls["asset"](row["asset_id"]) else NAS_PERSO_PATH
@@ -499,9 +502,13 @@ def destination(bucket, path, cls):
             asset_id_for_savadur = row.get("asset_id") or (cls["work_orders"].get(row.get("wo_id")) or {}).get("asset_id")
             is_savadur = bool(cls["asset"](asset_id_for_savadur)) if asset_id_for_savadur else False
         root = NAS_SAVADUR_PATH if is_savadur else NAS_PERSO_PATH
-        dest = dest_folder(root, kind, bien=bien, equipment=equipment) / dest_filename(
-            Path(path).suffix, date_str, row.get("entreprise"), description
-        )
+        if kind == "Factures":
+            dest = dest_facture(root, Path(path).suffix, date_str, row.get("entreprise"), description,
+                                bien=bien, equipment=equipment)
+        else:
+            dest = dest_folder(root, kind, bien=bien, equipment=equipment) / dest_filename(
+                Path(path).suffix, date_str, row.get("entreprise"), description
+            )
     else:
         # Autres documents-locataires deja rattaches a un bien/locataire/
         # equipement dans le GMAO (identite, assurance, bt, vehicules,

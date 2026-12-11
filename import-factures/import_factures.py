@@ -40,7 +40,7 @@ from pathlib import Path
 import requests
 from dotenv import load_dotenv
 
-from nas_naming import dest_folder, dest_filename, equipment_name_for, is_savadur_for, unique_dest_path
+from nas_naming import dest_folder, dest_filename, dest_facture, dossier_fournisseur, equipment_name_for, is_savadur_for, unique_dest_path
 
 try:
     import pdfplumber
@@ -356,8 +356,9 @@ def archive_validated_files(watch_path: Path, known_rows: dict, assets: dict, wo
         asset_id = info.get("asset_id")
         equipment = None if bien else equipment_name_for(asset_id, None, assets)
         root = NAS_SAVADUR_PATH if is_savadur_for(bien, asset_id, assets) else NAS_PERSO_PATH
-        new_name = dest_filename(p.suffix, info.get("date_facture"), info.get("entreprise"), info.get("description"))
-        dest_dir = dest_folder(root, "Factures", bien=bien, equipment=equipment)
+        dest_full = dest_facture(root, p.suffix, info.get("date_facture"), info.get("entreprise"), info.get("description"),
+                                 bien=bien, equipment=equipment)
+        new_name, dest_dir = dest_full.name, dest_full.parent
         dest_dir.mkdir(parents=True, exist_ok=True)
         # unique_dest_path (pas juste "if dest.exists(): skip") : 2 factures
         # distinctes peuvent calculer le meme nom (meme entreprise/mois,
