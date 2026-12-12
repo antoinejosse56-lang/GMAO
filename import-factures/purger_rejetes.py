@@ -22,7 +22,7 @@ import json
 import os
 import sys
 from pathlib import Path
-from urllib.parse import quote
+from urllib.parse import quote, unquote
 
 import requests
 from dotenv import load_dotenv
@@ -66,21 +66,30 @@ def fetch(table, select, **params):
 
 
 def references_textuelles() -> str:
-    """Tout ce qui peut contenir un lien vers un fichier du Storage."""
+    """Tout ce qui peut contenir un lien vers un fichier du Storage.
+
+    Toutes les colonnes de toutes les tables sont lues (liste demandee a l'API),
+    pour qu'une nouvelle colonne de lien soit protegee sans modifier ce script.
+    Au moindre echec de lecture on s'arrete : mieux vaut ne rien supprimer.
+    """
+    r = requests.get(f"{SUPABASE_URL}/rest/v1/", headers=HEADERS, timeout=60)
+    r.raise_for_status()
+    tables = list(r.json()["definitions"])
+    if "factures" not in tables:
+        raise RuntimeError("liste des tables incomplete, purge annulee")
+    a_purger = {t for t, _, _ in TABLES}
     morceaux = []
-    for table, col in (("factures", "drive_url"), ("bien_documents", "document_url"), ("logement_edl", "pdf_url"), ("tenants", "bail_url")):
+    for table in tables:
+        # les lignes rejetees ne protegent pas leur propre fichier
+        filtre = {"or": "(statut.is.null,statut.neq.rejete)"} if table in a_purger else {}
         try:
-            morceaux += [r[col] for r in fetch(table, col) if r.get(col)]
+            morceaux.append(json.dumps(fetch(table, "*", **filtre), ensure_ascii=False))
         except Exception as e:
-            log(f"  lecture {table}.{col} impossible : {e}")
+            log(f"  lecture {table} impossible : {e}")
             raise
-    for table, col in (("assets", "documents"), ("famille", "documents"), ("tenants", "bail_data"), ("tenants", "identite_photos")):
-        try:
-            morceaux += [json.dumps(r[col], ensure_ascii=False) for r in fetch(table, col) if r.get(col)]
-        except Exception as e:
-            log(f"  lecture {table}.{col} impossible : {e}")
-            raise
-    return "\n".join(morceaux)
+    blob = "\n".join(morceaux)
+    # liens encodes (%20...) ou non : les deux formes doivent etre reconnues
+    return blob + "\n" + unquote(blob)
 
 
 def purger_storage():

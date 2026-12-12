@@ -225,7 +225,27 @@ tr:last-child td{border-bottom:none}
 <script>
 const SUPABASE_URL = 'https://jbiphusmneoccarwkucq.supabase.co';
 const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpiaXBodXNtbmVvY2NhcndrdWNxIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzM3MTI3ODIsImV4cCI6MjA4OTI4ODc4Mn0.meNA4EocaV5J8_9RL929w3fUOwFI5exFHnXr2nKRHjM';
-const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+// Les textes lus en base (noms de fichiers recus par mail, fournisseurs, notes...) sont affiches dans la page :
+// un « < » suivi d'une lettre ou un guillemet droit y seraient pris pour du code ou couperaient un champ.
+// Ils sont remplaces a la lecture par leurs equivalents typographiques.
+function neutraliserTexte(v){
+  if(typeof v==='string'){
+    if(/^\s*[\[{]/.test(v)){try{return JSON.stringify(neutraliserTexte(JSON.parse(v)));}catch(e){/* texte ordinaire */}}
+    return v.replace(/<(?=[a-zA-Z\/!?])/g,'‹').replace(/"/g,'″');
+  }
+  if(v&&typeof v==='object')for(const k in v)v[k]=neutraliserTexte(v[k]);
+  return v;
+}
+async function lectureNeutralisee(cible,options){
+  const rep=await window.fetch(cible,options);
+  const adresse=typeof cible==='string'?cible:(cible&&cible.url)||String(cible);
+  if(!adresse.includes('/rest/v1/')||!rep.ok||rep.status===204||!(rep.headers.get('content-type')||'').includes('json'))return rep;
+  const texte=await rep.text();
+  let corps=texte;
+  try{if(texte)corps=JSON.stringify(neutraliserTexte(JSON.parse(texte)));}catch(e){}
+  return new Response(corps,{status:rep.status,statusText:rep.statusText,headers:rep.headers});
+}
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {global:{fetch:lectureNeutralisee}});
 // Logo J&A SAVADUR (entete des documents lies a cette entite : quittances/
 // factures loyer, factures eau, baux, etats des lieux) - encode en base64 pour
 // fonctionner immediatement dans jsPDF (doc.addImage) sans fetch reseau, et de
@@ -10138,12 +10158,12 @@ function renderConsommables(){
       const isLow=c.stock!=null&&c.stock_min!=null&&c.stock<=c.stock_min;
       return '<tr>'
         +'<td style="font-weight:500;font-size:13px">'+c.nom+'</td>'
-        +'<td style="font-size:12px;color:var(--text2)">'+c.categorie+'</td>'
-        +'<td style="font-size:12px;color:var(--text2)">'+c.affect_label+'</td>'
+        +'<td style="font-size:12px;color:var(--text2)">'+(c.categorie||'—')+'</td>'
+        +'<td style="font-size:12px;color:var(--text2)">'+(c.affect_label||'—')+'</td>'
         +'<td style="font-size:12px">'+rngLabel(c.emplacement)+(c.location_detail?'<div style="font-size:10px;color:var(--text3)">'+c.location_detail+'</div>':'')+'</td>'
         +'<td style="text-align:right;font-weight:500;color:'+(isLow?'var(--red)':'var(--text)')+'">'+c.stock+' '+c.unite+'</td>'
         +'<td style="text-align:right;font-size:12px;color:var(--text2)">'+c.stock_min+'</td>'
-        +'<td style="text-align:right;font-size:12px">'+(c.prix_unitaire?c.prix_unitaire.toFixed(2)+' €':'—')+'</td>'
+        +'<td style="text-align:right;font-size:12px">'+(c.prix_achat?Number(c.prix_achat).toFixed(2)+' €':'—')+'</td>'
         +'<td style="white-space:nowrap"><button class="btn btn-sm" data-print-cso-label="'+c.id+'" title="Étiquette">🖨</button>'
           +(isAdmin()?' <button class="btn btn-sm" data-edit-cso="'+c.id+'">&#9998;</button>'
           +' <button class="btn btn-sm" data-adjust-cso="'+c.id+'">+/-</button>':'')+'</td>'
@@ -10160,9 +10180,9 @@ function renderConsommables(){
   if(cTab==='equipement'){
     const rows=shown.map(c=>'<tr>'
       +'<td style="font-weight:500;font-size:13px">'+c.nom+'</td>'
-      +'<td style="font-size:12px;color:var(--text2)">'+c.categorie+'</td>'
-      +'<td style="font-size:12px;color:var(--text2)">'+c.affect_label+'</td>'
-      +'<td style="text-align:right;font-size:12px">'+(c.prix_unitaire?c.prix_unitaire.toFixed(2)+' €':'—')+'</td>'
+      +'<td style="font-size:12px;color:var(--text2)">'+(c.categorie||'—')+'</td>'
+      +'<td style="font-size:12px;color:var(--text2)">'+(c.affect_label||'—')+'</td>'
+      +'<td style="text-align:right;font-size:12px">'+(c.prix_achat?Number(c.prix_achat).toFixed(2)+' €':'—')+'</td>'
       +(isAdmin()?'<td><button class="btn btn-sm" data-edit-cso="'+c.id+'">&#9998;</button></td>':'<td></td>')
       +'</tr>').join('');
     return tabBar+filterBar
@@ -10177,7 +10197,7 @@ function renderConsommables(){
     const cards=shown.map(c=>'<div class="card" style="padding:12px;text-align:center">'
       +'<canvas id="qr-cso-'+c.id+'" style="width:100px;height:100px"></canvas>'
       +'<div style="font-size:13px;font-weight:500;margin-top:6px">'+c.nom+'</div>'
-      +'<div style="font-size:11px;color:var(--text2)">'+c.categorie+'</div>'
+      +'<div style="font-size:11px;color:var(--text2)">'+(c.categorie||'')+'</div>'
       +'<div style="font-size:11px;color:var(--text2)">Stock: '+c.stock+' '+c.unite+'</div>'
       +'<button class="btn btn-sm" style="margin-top:8px" data-print-cso-label="'+c.id+'">&#128424; Étiquette</button>'
       +'</div>').join('');
@@ -11382,7 +11402,7 @@ function renderModal(){
     html=`${mhd('🔁 Gamme — QR & Consommables')}
     <div style="background:var(--bg2);padding:10px 12px;border-radius:var(--radius);margin-bottom:12px">
       <div style="font-size:14px;font-weight:600">${mt.name}</div>
-      <div style="font-size:12px;color:var(--text2)">${mt.type==='periodic'?'Tous les '+mt.period_days+' jours':'Date fixe'}</div>
+      <div style="font-size:12px;color:var(--text2)">${mt.type==='periodic'&&mt.period_days?'Tous les '+mt.period_days+' jours':mt.type==='date'?'Date fixe':'Selon le kilométrage'}</div>
     </div>
     <div style="font-size:13px;font-weight:500;margin-bottom:8px">📦 Consommables liés (stock associé)</div>
     <div id="mt-cso-list">
