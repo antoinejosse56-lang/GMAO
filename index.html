@@ -2721,7 +2721,7 @@ let S = {
   // data
   users: [], assets: [], tasks: [], tools: [], loans: [],
   workOrders: [], maintenanceTemplates: [], topology: {properties: []},
-  factures: [], facturesAValider: [], fournisseurs: [], chantiers: [], devis: [], devisAValider: [], bienDocuments: [], documentsAValider: [], releveImports: [], recurringExpenses: [], revenusGeres: [], revenues: [], finTab: 'overview', reservations: [], resaYear: new Date().getFullYear(), taxeSejourTaux: 5, taxeSejourPlafond: 4.60, compteurs: [], releves: [], rangements: [], famille: [], consommables: [], crecheSaisies: [], ecoleSaisies: [], familleTab: 'membres', finFactCpte: 'savadur', familleEnfant: null, tfRegularisations: [], logementFiches: [], logementEdl: [], fieldMode: false, fieldSearch: '', salaireRaw: [], salaireFiches: [], salaireKey: null
+  factures: [], facturesAValider: [], fournisseurs: [], chantiers: [], devis: [], devisAValider: [], bienDocuments: [], documentsAValider: [], releveImports: [], recurringExpenses: [], prets: [], revenusGeres: [], revenues: [], finTab: 'overview', reservations: [], resaYear: new Date().getFullYear(), taxeSejourTaux: 5, taxeSejourPlafond: 4.60, compteurs: [], releves: [], rangements: [], famille: [], consommables: [], crecheSaisies: [], ecoleSaisies: [], familleTab: 'membres', finFactCpte: 'savadur', familleEnfant: null, tfRegularisations: [], logementFiches: [], logementEdl: [], fieldMode: false, fieldSearch: '', salaireRaw: [], salaireFiches: [], salaireKey: null
 };
 
 // Colonnes lues dans « users » : jamais l'ancienne colonne des mots de passe.
@@ -2743,7 +2743,7 @@ async function loadAll() {
     const test = await sb.from('users').select('id', {count:'exact',head:true});
     if (test.error) { showError(test.error.message || JSON.stringify(test.error)); return; }
 
-    const [u, a, tl, l, wo, mt, topo, rev, cpt, rel, ten, rp, rng, fam, crecheRes, ecoleRes, conso, facturesRes, resaRes, favRes, fournRes, chantiersRes, devisRes, devisAvRes, bienDocsRes, documentsAvRes, tfRegulRes, logFichesRes, logEdlRes, vehiculeRelevesRes, releveImportsRes, recurringExpensesRes, revenusGeresRes, fichesPaieRes, menageMissionsRes] = await Promise.all([
+    const [u, a, tl, l, wo, mt, topo, rev, cpt, rel, ten, rp, rng, fam, crecheRes, ecoleRes, conso, facturesRes, resaRes, favRes, fournRes, chantiersRes, devisRes, devisAvRes, bienDocsRes, documentsAvRes, tfRegulRes, logFichesRes, logEdlRes, vehiculeRelevesRes, releveImportsRes, recurringExpensesRes, revenusGeresRes, fichesPaieRes, menageMissionsRes, pretsRes] = await Promise.all([
       sb.from('users').select(COLONNES_UTILISATEUR),
       sb.from('assets').select('*'),
       sb.from('tools').select('*'),
@@ -2778,7 +2778,8 @@ async function loadAll() {
       sb.from('recurring_expenses').select('*').order('created_at',{ascending:false}),
       sb.from('revenus_geres').select('*').order('date',{ascending:false}),
       sb.from('fiches_paie_chiffrees').select('*').order('periode',{ascending:false}),
-      sb.from('menage_missions').select('*').order('date_mission')
+      sb.from('menage_missions').select('*').order('date_mission'),
+      sb.from('prets').select('*').order('compte').order('bien')
     ]);
 
     // Only block on critical tables
@@ -2850,6 +2851,7 @@ async function loadAll() {
     S.recurringExpenses = recurringExpensesRes?.error ? [] : (recurringExpensesRes?.data || []);
     if (revenusGeresRes?.error) console.warn('Table revenus_geres non disponible:', revenusGeresRes.error.message);
     S.revenusGeres = revenusGeresRes?.error ? [] : (revenusGeresRes?.data || []);
+    S.prets = pretsRes.error ? [] : (pretsRes.data || []);
     if (fichesPaieRes?.error) console.warn('Table fiches_paie_chiffrees non disponible:', fichesPaieRes.error.message);
     S.salaireRaw = fichesPaieRes?.error ? [] : (fichesPaieRes?.data || []);
     const loadedTopo = topo.data?.[0]?.data;
@@ -8400,10 +8402,29 @@ function renderRevenusLocatifsBlocks(year,tenantsList){
   return{propBlocks,grandTotal,fmt};
 }
 
+// Prets : echeances deja prelevees (date <= aujourd'hui) sur les annees demandees.
+// echeances = [[date, total preleve, interets, assurance, capital restant du], ...]
+function bilanPrets(prets,annees){
+  const aujourdhui=new Date().toLocaleDateString('sv-SE');
+  return prets.map(p=>{
+    const ech=p.echeances||[];
+    const faites=ech.filter(e=>e[0]<=aujourdhui&&annees.some(a=>e[0].startsWith(String(a))));
+    const preleve=faites.reduce((s,e)=>s+e[1],0);
+    const frais=faites.reduce((s,e)=>s+e[2]+e[3],0);
+    const derniere=ech.filter(e=>e[0]<=aujourdhui).pop();
+    const courante=ech.find(e=>e[0]>aujourdhui);
+    return{pret:p,manquant:!ech.length,preleve,frais,capital:preleve-frais,
+      mensualite:courante?courante[1]:0,restant:derniere?derniere[4]:Number(p.montant||0)};
+  });
+}
+
 function renderFinances(){
   const fTab = S.finTab||'overview';
   const fmt = n => new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR',maximumFractionDigits:0}).format(n||0);
-  const year = S.finYear||2026;
+  // 0 = « Tout ». La grille des loyers est annuelle : elle prend alors l'année en cours.
+  const anneeChoisie=S.finYear??2026;
+  const year=(fTab==='revenus'&&!anneeChoisie)?new Date().getFullYear():anneeChoisie;
+  const libAnnee=year||'2024 à 2027';
 
   const isDubail=isDubailProfile();
   const isPerso=isPersoScopeView();
@@ -8466,9 +8487,9 @@ function renderFinances(){
       </table></div>
     </div>`;
   }
-  function getCostsByType(){
+  function getCostsByType(liste){
     const res={};
-    finFacts.forEach(f=>{const cat=f.categorie||'Non catégorisé';res[cat]=(res[cat]||0)+parseFloat(f.montant_ttc||0);});
+    liste.forEach(f=>{const cat=f.categorie||'Non catégorisé';res[cat]=(res[cat]||0)+parseFloat(f.montant_ttc||0);});
     return res;
   }
 
@@ -8526,6 +8547,32 @@ function renderFinances(){
   const revProps=getFilteredProperties().filter(p=>!estMaisonParents(p.name));
   const totalRevenues=revProps.reduce((s,p)=>s+bienRevenue(p),0);
 
+  // === PRÊTS : les mensualités (capital + intérêts + assurance) sortent du résultat
+  const lignesPrets=bilanPrets((S.prets||[]).filter(p=>isDubail?p.compte==='savadur':isPerso?p.compte==='perso':true),revYears);
+  const totalPrets=lignesPrets.reduce((s,l)=>s+l.preleve,0);
+  const totalCapital=lignesPrets.reduce((s,l)=>s+l.capital,0);
+  const pretsManquants=lignesPrets.filter(l=>l.manquant);
+  const factsBilan=year?finFacts:finFacts.filter(f=>revYears.includes(parseInt(f.date,10)));
+  const depensesBilan=factsBilan.reduce((s,f)=>s+parseFloat(f.montant_ttc||0),0);
+  const resultat=totalRevenues-depensesBilan-totalPrets;
+  function pretsCardHtml(){
+    if(!lignesPrets.length)return '';
+    const td='text-align:right;white-space:nowrap';
+    const somme=c=>lignesPrets.reduce((s,l)=>s+l[c],0);
+    return `<div class="card" style="margin-bottom:14px">
+      <div class="sec">Échéances de prêt — ${libAnnee}</div>
+      <div style="overflow-x:auto"><table>
+        <thead><tr><th>Prêt</th><th>Bien</th><th style="${td}">Mensualité</th><th style="${td}">Prélevé</th><th style="${td}">dont capital</th><th style="${td}">dont intérêts + assurance</th><th style="${td}">Reste à rembourser</th></tr></thead>
+        <tbody>${lignesPrets.map(l=>l.manquant
+          ?`<tr><td style="font-size:12px">${l.pret.libelle}</td><td style="font-size:11px;color:var(--text2)">${l.pret.bien}</td><td colspan="5" style="font-size:12px;color:#BA7517;font-weight:500">⚠ Tableau d'amortissement manquant : non compté dans le résultat</td></tr>`
+          :`<tr><td style="font-size:12px">${l.pret.libelle}</td><td style="font-size:11px;color:var(--text2)">${l.pret.bien}</td><td style="${td}">${l.mensualite?fmt(l.mensualite):'terminé'}</td><td style="${td};font-weight:500;color:var(--red)">${fmt(l.preleve)}</td><td style="${td}">${fmt(l.capital)}</td><td style="${td}">${fmt(l.frais)}</td><td style="${td}">${fmt(l.restant)}</td></tr>`).join('')}
+          <tr style="font-weight:600"><td colspan="3">Total</td><td style="${td};color:var(--red)">${fmt(totalPrets)}</td><td style="${td}">${fmt(totalCapital)}</td><td style="${td}">${fmt(somme('frais'))}</td><td style="${td}">${fmt(lignesPrets.filter(l=>!l.manquant).reduce((s,l)=>s+l.restant,0))}</td></tr>
+        </tbody>
+      </table></div>
+      <div style="font-size:11px;color:var(--text2);margin-top:8px">Seules les échéances déjà passées sont comptées. Hors capital remboursé (qui reste votre patrimoine), le résultat serait de <b>${fmt(resultat+totalCapital)}</b>.</div>
+    </div>`;
+  }
+
   const typeColors={'Travaux/Artisan':'#185FA5','Matériaux':'#BA7517','Énergie':'#E24B4A','Téléphone/Internet':'#534AB7','Assurance':'#1D9E75','Abonnement':'#9B59B6','Achat':'#16A085','Autre':'#888','Non catégorisé':'#aaa'};
 
   const tabBar = `<div class="tab-bar" style="margin-bottom:14px">
@@ -8537,22 +8584,24 @@ function renderFinances(){
 
   const yearBar = `<div style="display:flex;align-items:center;gap:8px;margin-bottom:14px">
     <span style="font-size:12px;color:var(--text2)">Année :</span>
-    <span class="pill ${year===0?'active':''}" data-fin-year="0">Tout</span>
+    ${fTab==='revenus'?'':`<span class="pill ${year===0?'active':''}" data-fin-year="0">Tout</span>`}
     ${[2024,2025,2026,2027].map(y=>`<span class="pill ${year===y?'active':''}" data-fin-year="${y}">${y}</span>`).join('')}
   </div>`;
 
   if(fTab==='overview'){
-    const byType = getCostsByType();
+    const byType = getCostsByType(factsBilan);
     return `${tabBar}${yearBar}
-    <div class="g4" style="margin-bottom:16px">
-      <div class="stat"><div class="stat-l">Revenus locatifs ${year}</div><div class="stat-v" style="color:var(--green)">${fmt(totalRevenues)}</div></div>
-      <div class="stat"><div class="stat-l">Dépenses ${year}</div><div class="stat-v" style="color:var(--red)">${fmt(totalCosts)}</div></div>
-      <div class="stat"><div class="stat-l">Résultat net</div><div class="stat-v" style="color:${totalRevenues-totalCosts>=0?'var(--green)':'var(--red)'}">${fmt(totalRevenues-totalCosts)}</div></div>
+    <div class="g4" style="margin-bottom:16px;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))">
+      <div class="stat"><div class="stat-l">Revenus locatifs ${libAnnee}</div><div class="stat-v" style="color:var(--green)">${fmt(totalRevenues)}</div></div>
+      <div class="stat"><div class="stat-l">Dépenses ${libAnnee}</div><div class="stat-v" style="color:var(--red)">${fmt(depensesBilan)}</div></div>
+      <div class="stat"><div class="stat-l">Échéances de prêt</div><div class="stat-v" style="color:var(--red)">${fmt(totalPrets)}</div></div>
+      <div class="stat"><div class="stat-l">Résultat net après prêts</div><div class="stat-v" style="color:${resultat>=0?'var(--green)':'var(--red)'}">${fmt(resultat)}</div>${pretsManquants.length?`<div style="font-size:10px;color:#BA7517">⚠ ${pretsManquants.length} prêt non compté (voir ci-dessous)</div>`:''}</div>
       <div class="stat"><div class="stat-l">Bons de travaux</div><div class="stat-v">${getFilteredWOs().filter(w=>w.date&&(year===0||w.date.startsWith(String(year)))).length}</div></div>
     </div>
+    ${pretsCardHtml()}
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
       <div class="card">
-        <div class="sec">Revenus locatifs par bien — ${year}</div>
+        <div class="sec">Revenus locatifs par bien — ${libAnnee}</div>
         ${revProps.flatMap(p=>bienRevenueLines(p)).map(l=>{
           return `<div class="row"><div class="fg"><div class="fgs" style="font-size:12px">${l.label}</div></div><span style="font-weight:500;color:${l.amount?'var(--green)':'var(--text3)'}">${fmt(l.amount)}</span></div>`;
         }).join('')}
@@ -8562,9 +8611,9 @@ function renderFinances(){
         </div>
       </div>
       <div class="card">
-        <div class="sec">Dépenses par type — ${year}</div>
+        <div class="sec">Dépenses par type — ${libAnnee}</div>
         ${Object.entries(byType).sort((a,b)=>b[1]-a[1]).map(([type,val])=>{
-          const pct=totalCosts>0?Math.round(val/totalCosts*100):0;
+          const pct=depensesBilan>0?Math.round(val/depensesBilan*100):0;
           return `<div style="margin-bottom:10px">
             <div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px">
               <span style="font-weight:500">${type}</span>
@@ -8575,9 +8624,9 @@ function renderFinances(){
             </div>
           </div>`;
         }).join('')}
-        ${Object.keys(byType).length===0?'<div style="font-size:12px;color:var(--text2)">Aucune dépense enregistrée pour '+year+'.</div>':''}
+        ${Object.keys(byType).length===0?'<div style="font-size:12px;color:var(--text2)">Aucune dépense enregistrée pour '+libAnnee+'.</div>':''}
         <div style="display:flex;justify-content:space-between;padding-top:10px;border-top:0.5px solid var(--border);font-weight:500">
-          <span>Total</span><span style="color:var(--red)">${fmt(totalCosts)}</span>
+          <span>Total</span><span style="color:var(--red)">${fmt(depensesBilan)}</span>
         </div>
       </div>
     </div>${parentsCardHtml()}`;
@@ -19222,34 +19271,42 @@ function exportFacturesExcel(compte){
   downloadCsv('Factures_'+(compte==='savadur'?'SAVADUR':compte==='perso'?'Perso':'Toutes')+'_'+year+'.csv', rows);
 }
 
+// Loyers SAVADUR recus sur une annee, mois par mois, avec les memes regles que
+// l'ecran Couts & Revenus (tenantAnnualAmounts) : les exports doivent donner le meme total.
+function loyersSavadur(year){
+  const MOIS=['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
+  const biens=S.topology.properties.filter(p=>dubailFilter(p.name));
+  const noms=biens.map(p=>p.name.toLowerCase());
+  const locataires=S.tenants
+    .filter(t=>dubailFilter(t.logement||'')&&noms.some(n=>(t.logement||'').toLowerCase().startsWith(n)))
+    .map(t=>{
+      let lignes=[];
+      try{lignes=calcDetteLigne(t,null,null,true).lignes.filter(l=>l.annee===year);}catch(e){}
+      const mensuel=MOIS.map(m=>lignes.length
+        ?lignes.filter(l=>l.mois===m).reduce((s,l)=>s+l.recu,0)
+        :S.rentPayments.filter(p=>p.tenant_id===t.id&&p.annee===year&&p.mois===m&&p.paye).reduce((s,p)=>s+parseFloat(p.loyer||0),0));
+      return{t,mensuel,recu:mensuel.reduce((s,v)=>s+v,0)};
+    })
+    .filter(l=>l.recu||l.t.actif!==false);
+  // revenus verses par une agence ou saisis a la main sur un bien SAVADUR
+  const autres=biens.reduce((s,p)=>s
+    +(S.revenusGeres||[]).filter(r=>r.annee===year&&(r.bien||'').trim().toLowerCase()===p.name.trim().toLowerCase()).reduce((x,r)=>x+parseFloat(r.montant||0),0)
+    +(S.revenues||[]).filter(r=>r.prop_id===p.id).reduce((x,r)=>x+parseFloat(r.amount||0),0),0);
+  return{locataires,autres,total:locataires.reduce((s,l)=>s+l.recu,0)+autres};
+}
+
 function exportRevenusExcel(){
   const year=S.facturesYear||new Date().getFullYear();
   const MONTHS=['Janvier','Février','Mars','Avril','Mai','Juin','Juillet','Août','Septembre','Octobre','Novembre','Décembre'];
   const fmt=n=>n?parseFloat(n).toFixed(2).replace('.',','):'0,00';
-  // Only dubail tenants
-  const tenants=S.tenants.filter(t=>t.actif!==false&&dubailFilter(t.logement||''));
+  const{locataires,autres,total}=loyersSavadur(year);
   const rows=[
     csvRow(['REVENUS LOCATIFS J&A SAVADUR — '+year]),
     csvRow(['Locataire','Logement','Type bail',...MONTHS,'TOTAL']),
-    ...tenants.map(t=>{
-      const monthly=MONTHS.map(m=>{
-        const p=S.rentPayments.find(x=>x.tenant_id===t.id&&x.annee===year&&x.mois===m);
-        return p?.paye?parseFloat(p.loyer||0):0;
-      });
-      const total=monthly.reduce((s,v)=>s+v,0);
-      return csvRow([t.nom,t.logement||'',t.type_bail==='commercial'?'Commercial':'Habitation',...monthly.map(fmt),fmt(total)]);
-    }),
+    ...locataires.map(l=>csvRow([l.t.nom,l.t.logement||'',l.t.type_bail==='commercial'?'Commercial':'Habitation',...l.mensuel.map(fmt),fmt(l.recu)])),
     csvRow([]),
-    csvRow(['TOTAL','','',
-      ...MONTHS.map(m=>{
-        const sum=tenants.reduce((s,t)=>{
-          const p=S.rentPayments.find(x=>x.tenant_id===t.id&&x.annee===year&&x.mois===m);
-          return s+(p?.paye?parseFloat(p.loyer||0):0);
-        },0);
-        return fmt(sum);
-      }),
-      fmt(tenants.reduce((s,t)=>s+S.rentPayments.filter(p=>p.tenant_id===t.id&&p.annee===year&&p.paye).reduce((ss,p)=>ss+parseFloat(p.loyer||0),0),0))
-    ])
+    ...(autres?[csvRow(['Autres revenus (agence, saisie manuelle)','','',...MONTHS.map(()=>''),fmt(autres)])]:[]),
+    csvRow(['TOTAL','','',...MONTHS.map((m,i)=>fmt(locataires.reduce((s,l)=>s+l.mensuel[i],0))),fmt(total)])
   ];
   downloadCsv('Revenus_SAVADUR_'+year+'.csv', rows);
 }
@@ -19257,20 +19314,18 @@ function exportRevenusExcel(){
 function exportBilanExcel(){
   const year=S.facturesYear||new Date().getFullYear();
   const fmt=n=>n?parseFloat(n).toFixed(2).replace('.',','):'0,00';
-  // Revenus SAVADUR
-  const revenus=S.rentPayments.filter(p=>{
-    if(!p.paye||p.annee!==year)return false;
-    const t=S.tenants.find(x=>x.id===p.tenant_id);
-    return t&&dubailFilter(t.logement||'');
-  }).reduce((s,p)=>s+parseFloat(p.loyer||0),0);
+  const{locataires,autres,total:revenus}=loyersSavadur(year);
   // Factures SAVADUR
   const factures=S.factures.filter(f=>f.compte==='savadur'&&f.date?.startsWith(String(year)));
   const depFact=factures.reduce((s,f)=>s+parseFloat(f.montant_ttc||0),0);
   // BT réglés SAVADUR
   const btSavadur=S.workOrders.filter(w=>w.paid&&w.date?.startsWith(String(year))&&(()=>{const tr=w.topo_ref;return tr&&dubailFilter(tr.propName||'');})());
   const depBT=btSavadur.reduce((s,w)=>s+parseFloat(w.cost||0),0);
-  const totalDep=depFact+depBT;
-  const resultat=revenus-totalDep;
+  // les bons de travaux ne sont pas ajoutes : leur cout figure dans les factures (comme a l'ecran)
+  const totalDep=depFact;
+  const lignesPrets=bilanPrets((S.prets||[]).filter(p=>p.compte==='savadur'),[year]);
+  const totalPrets=lignesPrets.reduce((s,l)=>s+l.preleve,0);
+  const resultat=revenus-totalDep-totalPrets;
 
   // Detail by bien
   const biens=S.topology.properties.filter(p=>dubailFilter(p.name));
@@ -19279,10 +19334,8 @@ function exportBilanExcel(){
     csvRow([]),
     csvRow(['REVENUS LOCATIFS']),
     csvRow(['Locataire','Logement','Loyers perçus']),
-    ...S.tenants.filter(t=>t.actif!==false&&dubailFilter(t.logement||'')).map(t=>{
-      const total=S.rentPayments.filter(p=>p.tenant_id===t.id&&p.annee===year&&p.paye).reduce((s,p)=>s+parseFloat(p.loyer||0),0);
-      return csvRow([t.nom,t.logement||'',fmt(total)]);
-    }),
+    ...locataires.map(l=>csvRow([l.t.nom,l.t.logement||'',fmt(l.recu)])),
+    ...(autres?[csvRow(['Autres revenus (agence, saisie manuelle)','',fmt(autres)])]:[]),
     csvRow(['','TOTAL REVENUS',fmt(revenus)]),
     csvRow([]),
     csvRow(['DÉPENSES — FACTURES']),
@@ -19292,20 +19345,26 @@ function exportBilanExcel(){
     ),
     csvRow(['','TOTAL FACTURES','','',fmt(depFact)]),
     csvRow([]),
-    csvRow(['DÉPENSES — BONS DE TRAVAUX RÉGLÉS']),
+    csvRow(['BONS DE TRAVAUX RÉGLÉS — pour mémoire, non ajoutés (les factures font foi)']),
     csvRow(['Date','BT','Bien','Coût TTC']),
     ...btSavadur.sort((a,b)=>new Date(a.date)-new Date(b.date)).map(w=>
       csvRow([w.date?new Date(w.date).toLocaleDateString('fr-FR'):'',w.title||'',w.topo_ref?.propName||'',fmt(w.cost)])
     ),
     csvRow(['','TOTAL BT','','',fmt(depBT)]),
     csvRow([]),
+    csvRow(['ÉCHÉANCES DE PRÊT']),
+    csvRow(['Prêt','Capital','Intérêts + assurance','Prélevé']),
+    ...lignesPrets.map(l=>csvRow([l.pret.libelle,fmt(l.capital),fmt(l.frais),fmt(l.preleve)])),
+    csvRow(['','TOTAL ÉCHÉANCES','',fmt(totalPrets)]),
+    csvRow([]),
     csvRow(['══════════════════']),
     csvRow(['TOTAL REVENUS','','',fmt(revenus)]),
     csvRow(['TOTAL DÉPENSES','','',fmt(totalDep)]),
-    csvRow(['RÉSULTAT NET','','',fmt(resultat)]),
+    csvRow(['TOTAL ÉCHÉANCES DE PRÊT','','',fmt(totalPrets)]),
+    csvRow(['RÉSULTAT NET APRÈS PRÊTS','','',fmt(resultat)]),
   ];
   downloadCsv('Bilan_SAVADUR_'+year+'.csv', rows);
-  alert('Export terminé !\n\nRevenus : '+fmt(revenus)+' €\nDépenses : '+fmt(totalDep)+' €\nRésultat net : '+fmt(resultat)+' €');
+  alert('Export terminé !\n\nRevenus : '+fmt(revenus)+' €\nDépenses : '+fmt(totalDep)+' €\nÉchéances de prêt : '+fmt(totalPrets)+' €\nRésultat net après prêts : '+fmt(resultat)+' €');
 }
 
 
