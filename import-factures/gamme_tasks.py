@@ -151,6 +151,24 @@ def sync_open(handles, wo, asset_name, today):
             log(f"ATTENTION tache non mise a jour ({h['name']}, {wo['title']}) : {type(e).__name__} {str(e)[:160]}")
 
 
+def remove(handles, wo_id):
+    """Supprime la tache de ce BT chez les personnes qu'il ne concerne pas. Ne surtout pas la cocher :
+    une tache cochee validerait le BT."""
+    wid = str(wo_id).lower()
+    for h in handles:
+        t = h["tasks"].get(wid)
+        if not t:
+            continue
+        try:
+            r = requests.delete(f"{API}/lists/{h['list_id']}/tasks/{t['id']}", headers=_headers(h), timeout=30)
+            if r.status_code != 404:
+                r.raise_for_status()
+            del h["tasks"][wid]
+            log(f"Tache retiree pour {h['name']} : {t.get('title', '')}")
+        except Exception as e:
+            log(f"ATTENTION tache non retiree ({h['name']}) : {type(e).__name__} {str(e)[:160]}")
+
+
 def complete_tasks(handles, closed_ids, known_ids):
     """Coche les taches des BT termines / valides depuis l'agenda, et celles dont le BT n'existe plus."""
     closed = {str(i).lower() for i in closed_ids}

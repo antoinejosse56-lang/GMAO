@@ -135,6 +135,15 @@ def ensure_user_calendar(token, user):
     return calendar_id
 
 
+def concerne(user, asset):
+    """Les vehicules suivent les droits de l'appli : une personne non administratrice ne recoit que les
+    BT et rappels des vehicules coches dans sa fiche (regle du 13/12/2026 : Pauline a la Corsa, pas la Skoda)."""
+    if user.get("role") == "admin" or not asset or asset.get("category") != "Véhicule":
+        return True
+    coches = (user.get("visible_assets") or []) + (user.get("assets") or [])
+    return not coches or asset["id"] in coches
+
+
 def wo_event_body(wo, asset_name, is_new):
     tr = wo.get("topo_ref") or {}
     location = " › ".join(tr[k] for k in ("propName", "zoneName", "subName") if tr.get(k))
@@ -246,7 +255,7 @@ def main():
     brevo_key = get_brevo_key()
 
     users = fetch_all("users", {"select": "*"})
-    assets = {a["id"]: a["name"] for a in fetch_all("assets", {"select": "id,name"})}
+    assets = {a["id"]: a for a in fetch_all("assets", {"select": "id,name,category"})}
     work_orders = fetch_all("work_orders", {"select": "*", "gamme_id": "not.is.null"})
 
     # 0. BT coches dans Google Tasks (liste "GMAO Pro" d'Antoine ou de Pauline) : on le note dans GMAO
@@ -285,11 +294,18 @@ def main():
     for wo in open_wos:
         existing_ids = dict(wo.get("gcal_event_ids") or {})
         is_new = not existing_ids
-        asset_name = assets.get(wo.get("asset_id"))
+        asset = assets.get(wo.get("asset_id"))
+        asset_name = asset["name"] if asset else None
 
-        target_users = [u for u in users if (u.get("email") or "").lower() in REMINDER_EMAILS]
+        reminder_users = [u for u in users if (u.get("email") or "").lower() in REMINDER_EMAILS]
+        target_users = [u for u in reminder_users if concerne(u, asset)]
 
         updated_ids = dict(existing_ids)
+        # evenement deja pose chez quelqu'un que ce BT ne concerne pas : on le retire
+        for user in reminder_users:
+            if user not in target_users and user.get("gcal_id") in updated_ids:
+                delete_event(token, user["gcal_id"], updated_ids.pop(user["gcal_id"]))
+                log(f"Evenement retire de l'agenda de {user['name']} (vehicule non concerne) : {wo['title']}")
         for user in target_users:
             calendar_id = ensure_user_calendar(token, user)
             if not calendar_id:
@@ -304,7 +320,10 @@ def main():
     # 3. Taches Google Tasks : creees / deplacees pour les BT ouverts, cochees pour les BT termines ou valides
     today = datetime.now().date()
     for wo in open_wos:
-        gamme_tasks.sync_open(handles, wo, assets.get(wo.get("asset_id")), today)
+        asset = assets.get(wo.get("asset_id"))
+        pour = [h for h in handles if concerne(by_email.get(h["email"], {}), asset)]
+        gamme_tasks.sync_open(pour, wo, asset["name"] if asset else None, today)
+        gamme_tasks.remove([h for h in handles if h not in pour], wo["id"])
     gamme_tasks.complete_tasks(handles, [w["id"] for w in work_orders if termine(w)], [w["id"] for w in work_orders])
 
     log("Termine.")

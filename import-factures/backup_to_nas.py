@@ -17,6 +17,11 @@ fichier manque. `--simulation` : controle seulement, n'ecrit rien.
 Restauration : <partage Perso>/_Sauvegarde base GMAO/manifeste_fichiers.json dit, pour chaque fichier, son espace
 et son chemin d'origine, son empreinte et ou se trouve sa copie sur le NAS. Une entree n'est jamais retiree.
 
+Pour une facture, c'est le choix fait dans le GMAO (table factures : compte, bien, fournisseur) qui decide de
+sa place : <SAVADUR ou PERSO>/<bien>/<local>/Factures/<fournisseur>/. Si ce choix change, la copie est DEPLACEE.
+Sans bien : <partage>/Factures non classées/. Les fichiers techniques ou pas encore classes vont tous dans
+<partage Perso>/_Application/, jamais cote SAVADUR. Les copies de documents rejetes partent a la corbeille du NAS.
+
 La repartition SAVADUR/Dubail vs Perso est deduite des memes regles que
 l'application (champ `compte` quand il existe, sinon nom du bien/logement
 contenant "dubail"). Chaque fichier rattachable a un bien/locataire/equipement
@@ -55,6 +60,7 @@ from requests.adapters import HTTPAdapter
 from requests.exceptions import HTTPError
 from requests.utils import quote
 from urllib3.util.retry import Retry
+from urllib.parse import unquote
 
 from nas_naming import sanitize_filename, year_month, dest_folder, dest_filename, dest_facture, equipment_name_for, is_savadur_for, dubail_filter
 
@@ -77,6 +83,12 @@ META = {}           # (bucket, chemin) -> taille / empreinte annoncees par le st
 LISTES = {}         # dossier -> noms presents (evite de relister le meme dossier des milliers de fois)
 MANIFESTE = {}      # "bucket/chemin" -> ou se trouve la copie verifiee
 NOM_MANIFESTE = ("_Sauvegarde base GMAO", "manifeste_fichiers.json")
+TECHNIQUE = "_Application"          # fichiers de l'application et documents pas encore classes
+MIROIRS = ("devis-a-valider", "documents-a-valider", "documents-locataires", "factures-a-valider", TECHNIQUE)
+IMAGES = (".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp")
+PETITE_IMAGE = 200_000              # octets : en dessous, une image recue par mail est une signature / un logo
+GARDES = set()                      # copies en place a ce passage : jamais retirees
+VIDES = set()                       # dossiers ou un fichier a ete retire : supprimes s'ils sont vides
 
 # Execution non surveillee (tache planifiee) : les blips reseau passagers (DNS,
 # Wi-Fi, NAS qui repond avec un temps de retard) ne doivent jamais faire
@@ -101,7 +113,9 @@ def bien_document_dest(root, doc, tenants=None):
     Un document rattache a un locataire (tenant_id) va dans <bien>/Locataires/
     avec le nom du locataire a la fin : '<annee>.<mois>.<libelle>.<Locataire><ext>'."""
     bien = doc.get("bien")
-    label = doc.get("notes") or doc.get("type") or "Document"
+    notes, genre = doc.get("notes") or "", doc.get("type") or ""
+    # un type deja descriptif (courriers importes) fait un meilleur nom qu'une longue note
+    label = (genre if len(notes) > 80 and len(genre) >= 30 else notes or genre) or "Document"
     parsed = parse_storage_url(doc.get("document_url") or "")
     ext = Path(parsed[1]).suffix if parsed else ".pdf"
     tenant = (tenants or {}).get(doc.get("tenant_id")) if doc.get("tenant_id") else None
@@ -139,6 +153,27 @@ def documents_locataires_dest(path, cls):
         return None, None
     kind, ident = parts[0], parts[1]
     ext = Path(path).suffix
+
+    locataire = cls["tenants"].get(kind if len(parts) == 2 else ident) or {}
+    if (locataire.get("nom") or "").strip().upper() == "TEST":
+        return None, None
+
+    # <tenant_id>/bail.pdf et autres pieces posees directement dans le dossier du locataire
+    if len(parts) == 2 and kind in cls["tenants"]:
+        tenant = cls["tenants"][kind]
+        bien = tenant.get("logement")
+        root = NAS_SAVADUR_PATH if is_savadur_for(bien) else NAS_PERSO_PATH
+        nom = sanitize_filename(tenant.get("nom")) if tenant.get("nom") else "Locataire"
+        libelle = sanitize_filename(Path(path).stem.replace("_", " ").capitalize())
+        return root, dest_folder(root, "Locataires", bien=bien) / f"{libelle}.{nom}{ext}"
+
+    # photos d'etat des lieux
+    if kind == "edl" and ident in cls["edls"]:
+        e = cls["edls"][ident]
+        bien = e.get("bien")
+        root = NAS_SAVADUR_PATH if dubail_filter(bien) else NAS_PERSO_PATH
+        dossier = f"EDL photos {year_month(e.get('date'))}"
+        return root, dest_folder(root, "Documents", bien=bien) / dossier / sanitize_filename(parts[-1])
 
     if kind in ("identite", "assurance"):
         tenant = cls["tenants"].get(ident)
@@ -251,6 +286,41 @@ def parse_storage_url(url):
     return (bucket, path) if bucket and path else None
 
 
+def factures_par_fichier():
+    """"<bucket>/<chemin>" -> lignes de la table factures qui utilisent ce fichier."""
+    factures = fetch_all("factures", "id,bien,asset_id,famille_id,fournisseur,date,description,compte,drive_url,document_url")
+    liens = {}
+
+    def lier(cle, f):
+        for c in {cle, unquote(cle)}:
+            if f not in liens.setdefault(c, []):
+                liens[c].append(f)
+
+    for f in factures:
+        for champ in ("document_url", "drive_url"):
+            parsed = parse_storage_url(f.get(champ) or "")
+            if parsed:
+                lier("/".join(parsed), f)
+    par_id = {f["id"]: f for f in factures}
+    for r in fetch_all("factures_a_valider", "storage_path,apercu_pdf_path,statut,facture_id"):
+        f = par_id.get(r.get("facture_id"))
+        if f and r.get("statut") == "valide":
+            for c in ("storage_path", "apercu_pdf_path"):
+                if r.get(c):
+                    lier(f"factures-a-valider/{r[c]}", f)
+    return liens
+
+
+def empreintes_rejetees():
+    """SHA-256 des documents rejetes dans le GMAO et presents nulle part ailleurs avec un autre statut."""
+    rejetees, gardees = set(), set()
+    for table in ("factures_a_valider", "devis_a_valider", "documents_a_valider"):
+        for r in fetch_all(table, "content_hash,statut"):
+            if r.get("content_hash"):
+                (rejetees if r.get("statut") == "rejete" else gardees).add(r["content_hash"])
+    return rejetees - gardees
+
+
 def build_classification():
     """Precharge les tables necessaires pour deduire SAVADUR/Dubail (True) ou
     Perso (False/inconnu) a partir d'un id ou d'un fragment de chemin, et pour
@@ -349,6 +419,8 @@ def build_classification():
         "assets": assets,
         "work_orders": work_orders,
         "factures_by_owner": factures_by_owner,
+        "factures_par_cle": factures_par_fichier(),
+        "edls": edls,
     }
 
 
@@ -521,9 +593,48 @@ def destination(bucket, path, cls):
         if resolved_dest:
             root, dest = root_resolved, resolved_dest
         else:
-            root = NAS_SAVADUR_PATH if is_savadur else NAS_PERSO_PATH
-            dest = Path(root) / bucket / Path(path)
+            root = NAS_PERSO_PATH
+            dest = Path(root) / TECHNIQUE / bucket / Path(path)
     return root, dest
+
+
+def dest_depuis_facture(f, ext, cls):
+    """Place d'une facture selon le choix fait dans le GMAO."""
+    bien = (f.get("bien") or "").strip() or None
+    equipment = None if bien else equipment_name_for(f.get("asset_id"), None, cls["assets"])
+    if f.get("compte"):
+        savadur = f["compte"] == "savadur"
+    else:
+        savadur = is_savadur_for(bien, f.get("asset_id"), cls["assets"])
+    root = NAS_SAVADUR_PATH if savadur else NAS_PERSO_PATH
+    membre = cls["famille"].get(f.get("famille_id")) if not bien and not equipment else None
+    if membre:
+        nom = f"{membre.get('prenom') or ''} {membre.get('nom') or ''}".strip() or "Sans nom"
+        dossier = dest_folder(root, "Factures", equipment=nom, equipment_kind="Famille")
+        return root, dossier / dest_filename(ext, f.get("date"), f.get("fournisseur"), f.get("description"))
+    return root, dest_facture(root, ext, f.get("date"), f.get("fournisseur"), f.get("description"),
+                              bien=bien, equipment=equipment)
+
+
+def destinations(bucket, path, cls):
+    """Toutes les places ou ce fichier doit se trouver : [(racine, chemin)]. Liste vide = pas de copie."""
+    cle = f"{bucket}/{path}"
+    factures = cls["factures_par_cle"].get(cle)
+    # les factures scolaires d'un enfant gardent leur rangement propre (documents-a-valider)
+    if factures and not (bucket == "documents-a-valider" and all(f.get("famille_id") and not f.get("bien") for f in factures)):
+        places = {}
+        for f in factures:
+            root, dest = dest_depuis_facture(f, Path(path).suffix, cls)
+            places.setdefault(str(dest.parent).lower(), (root, dest))   # un exemplaire par dossier
+        return list(places.values())
+    if (bucket.endswith("-a-valider") and Path(path).suffix.lower() in IMAGES
+            and (META.get((bucket, path), {}).get("size") or PETITE_IMAGE) < PETITE_IMAGE
+            and cle not in cls["bien_docs_by_key"] and cle not in cls["edl_by_key"]):
+        row = cls["factures_av" if bucket == "factures-a-valider" else "devis_av" if bucket == "devis-a-valider" else "documents_av"].get(path)
+        if not row or row.get("statut") != "valide":
+            return []                                                   # signature / logo de mail
+    root, dest = destination(bucket, path, cls)
+    return [(root, dest)] if root else []
 
 
 def chemin_court(dest, root, cle):
@@ -571,7 +682,7 @@ def noms_du_dossier(dossier):
 def deja_copie(dest, taille, md5):
     """Fichier identique deja present sous ce nom ou une de ses variantes ("nom (2)", "nom (marque)")."""
     for nom in sorted(noms_du_dossier(dest.parent), key=lambda n: n != dest.name):
-        if not (nom.startswith(dest.stem) and Path(nom).suffix.lower() == dest.suffix.lower()):
+        if not (nom.lower().startswith(dest.stem.lower()) and Path(nom).suffix.lower() == dest.suffix.lower()):
             continue
         f = dest.parent / nom
         if not f.is_file() or (taille is not None and f.stat().st_size != taille):
@@ -586,16 +697,101 @@ def deja_copie(dest, taille, md5):
 
 def emplacement_libre(dest, cle):
     """`dest` s'il est libre, sinon une variante : un fichier existant n'est jamais ecrase."""
-    pris = noms_du_dossier(dest.parent)
-    if dest.name not in pris:
+    pris = {n.lower() for n in noms_du_dossier(dest.parent)}
+    if dest.name.lower() not in pris:
         return dest
     marque = hashlib.md5(cle.encode("utf-8")).hexdigest()[:6]
     n = 1
     while True:
         nom = f"{dest.stem} ({marque}{'' if n == 1 else ' ' + str(n)}){dest.suffix}"
-        if nom not in pris:
+        if nom.lower() not in pris:
             return dest.parent / nom
         n += 1
+
+
+def meme_chemin(p):
+    s = str(p)
+    long_unc = chr(92) * 2 + "?" + chr(92) + "UNC" + chr(92)
+    if s.startswith(long_unc):
+        s = chr(92) * 2 + s[len(long_unc):]
+    return os.path.normcase(os.path.normpath(s))
+
+
+def mettre_a_la_corbeille(fichier):
+    """Jamais de suppression definitive : le fichier va dans la corbeille du partage (#recycle)."""
+    fichier = Path(fichier)
+    VIDES.add(fichier.parent)
+    if os.name == "nt":
+        os.remove(fichier)                     # par le reseau, le NAS le place lui-meme dans #recycle
+    else:
+        racine = next(Path(r) for r in (NAS_SAVADUR_PATH, NAS_PERSO_PATH) if str(fichier).startswith(str(Path(r)) + os.sep))
+        cible = racine / "#recycle" / fichier.relative_to(racine)
+        cible.parent.mkdir(parents=True, exist_ok=True)
+        if cible.exists():
+            cible = cible.with_name(f"{cible.stem} ({int(time.time())}){cible.suffix}")
+        os.replace(fichier, cible)
+    LISTES.pop(fichier.parent, None)
+
+
+def deplacer(source, cible):
+    source = Path(source)
+    cible.parent.mkdir(parents=True, exist_ok=True)
+    if cible.exists():
+        raise ValueError(f"deplacement annule : {cible} existe deja")
+    try:
+        os.replace(source, cible)
+    except OSError:                            # d'un partage a l'autre : copie verifiee puis retrait
+        contenu = source.read_bytes()
+        cible.write_bytes(contenu)
+        if empreinte(cible) != hashlib.md5(contenu).hexdigest():
+            raise ValueError("copie differente de l'original")
+        mettre_a_la_corbeille(source)
+    VIDES.add(source.parent)
+    LISTES.pop(source.parent, None)
+
+
+def lire_manifeste():
+    """"bucket/chemin" -> chemin de la copie faite au passage precedent."""
+    fichier = os.path.join(NAS_PERSO_PATH, *NOM_MANIFESTE)
+    if not os.path.exists(fichier):
+        return {}
+    with open(fichier, encoding="utf-8") as f:
+        entrees = json.load(f)["fichiers"]
+    racines = {"savadur": NAS_SAVADUR_PATH, "perso": NAS_PERSO_PATH}
+    return {cle: Path(racines[e["partage"]]) / Path(e["chemin_nas"]) for cle, e in entrees.items()}
+
+
+def retirer_rejetes(anciens, presents):
+    """Met a la corbeille les copies de documents rejetes dans le GMAO."""
+    rejetes = empreintes_rejetees()
+    candidats = {p for cle, p in anciens.items() if cle not in presents}
+    for racine in (NAS_SAVADUR_PATH, NAS_PERSO_PATH):
+        for miroir in MIROIRS:
+            for dossier, _, noms in os.walk(os.path.join(racine, miroir)):
+                candidats.update(Path(dossier) / n for n in noms)
+    retires = 0
+    for p in sorted(candidats, key=str):
+        try:
+            if not p.is_file() or meme_chemin(p) in GARDES or hashlib.sha256(p.read_bytes()).hexdigest() not in rejetes:
+                continue
+            log(f"  {'[simulation] ' if SIMULATION else ''}REJETE, a la corbeille : {p}")
+            if not SIMULATION:
+                mettre_a_la_corbeille(p)
+            retires += 1
+        except OSError as e:
+            log(f"  ERREUR retrait {p} : {e}")
+    log(f"Copies de documents rejetes retirees : {retires}.")
+
+
+def supprimer_dossiers_vides():
+    racines = {meme_chemin(NAS_SAVADUR_PATH), meme_chemin(NAS_PERSO_PATH)}
+    for dossier in sorted(VIDES, key=lambda d: -len(str(d))):
+        while meme_chemin(dossier) not in racines:
+            try:
+                os.rmdir(dossier)              # echoue si le dossier n'est pas vide : voulu
+            except OSError:
+                break
+            dossier = dossier.parent
 
 
 def noter_manifeste(cle, fichier, taille, md5):
@@ -630,47 +826,76 @@ def ecrire_manifeste():
     log(f"Manifeste de restauration : {len(ancien)} fichier(s), dont {len(MANIFESTE)} confirme(s) ce passage.")
 
 
-def backup_bucket(bucket, cls):
-    """Copie et verifie tous les fichiers d'un espace. Renvoie (verifies, copies, manquants)."""
-    log(f"Listage de {bucket}...")
-    paths = list_all_objects(bucket)
-    log(f"  {len(paths)} fichier(s) trouve(s) dans {bucket}.")
-    verifies = copies = ignores = 0
+def backup_bucket(bucket, cls, paths, anciens):
+    """Met chaque fichier d'un espace a sa place et le verifie. Renvoie (verifies, copies, manquants)."""
+    log(f"  {len(paths)} fichier(s) dans {bucket}.")
+    verifies = copies = ignores = deplaces = 0
     manquants = []
     for path in paths:
         cle = f"{bucket}/{path}"
         try:
-            root, dest = destination(bucket, path, cls)
-            if root is None:
+            places = destinations(bucket, path, cls)
+            if not places:
                 ignores += 1
                 continue
-            dest = chemin_court(dest, root, cle)
             taille, md5 = attendu(bucket, path)
-            present = deja_copie(dest, taille, md5)
-            if present:
-                noter_manifeste(cle, present, taille, md5)
+            ancien = anciens.get(cle)
+            en_place = []
+            for root, dest in places:
+                dest = chemin_court(dest, root, cle)
+                present = deja_copie(dest, taille, md5)
+                # la copie d'avant n'est plus a sa place (choix change dans le GMAO) : on la deplace
+                deplacable = (not present and ancien is not None and md5 is not None and ancien.is_file()
+                              and meme_chemin(ancien) not in GARDES and empreinte(ancien) == md5)
+                if present:
+                    GARDES.add(meme_chemin(present))
+                    en_place.append((present, taille, md5))
+                elif SIMULATION:
+                    if deplacable:
+                        GARDES.add(meme_chemin(ancien))
+                        log(f"  [simulation] DEPLACE {ancien} -> {dest}")
+                        deplaces += 1
+                        en_place.append((ancien, taille, md5))
+                    else:
+                        log(f"  [simulation] COPIE {cle} -> {dest}")
+                        copies += 1
+                elif deplacable:
+                    cible = emplacement_libre(dest, cle)
+                    deplacer(ancien, cible)
+                    noms_du_dossier(cible.parent).add(cible.name)
+                    log(f"  DEPLACE {ancien} -> {cible}")
+                    GARDES.add(meme_chemin(cible))
+                    en_place.append((cible, taille, md5))
+                    deplaces += 1
+                else:
+                    contenu = download_object(bucket, path)
+                    original = md5 or hashlib.md5(contenu).hexdigest()
+                    if hashlib.md5(contenu).hexdigest() != original or (taille is not None and len(contenu) != taille):
+                        raise ValueError("le telechargement differe de l'original")
+                    cible = emplacement_libre(dest, cle)
+                    write_with_retry(cible, contenu, root)
+                    if empreinte(cible) != original:
+                        raise ValueError("le fichier relu sur le NAS differe de l'original")
+                    noms_du_dossier(cible.parent).add(cible.name)
+                    GARDES.add(meme_chemin(cible))
+                    en_place.append((cible, len(contenu), original))
+                    copies += 1
+            if en_place:
+                noter_manifeste(cle, *en_place[0])
                 verifies += 1
-                continue
-            if SIMULATION:
+                # ancienne copie restee ailleurs alors que la bonne est en place
+                if (ancien is not None and md5 is not None and ancien.is_file()
+                        and meme_chemin(ancien) not in GARDES and empreinte(ancien) == md5):
+                    log(f"  {'[simulation] ' if SIMULATION else ''}ANCIENNE COPIE, a la corbeille : {ancien}")
+                    if not SIMULATION:
+                        mettre_a_la_corbeille(ancien)
+            elif SIMULATION:
                 manquants.append(cle)
-                continue
-            contenu = download_object(bucket, path)
-            original = md5 or hashlib.md5(contenu).hexdigest()
-            if hashlib.md5(contenu).hexdigest() != original or (taille is not None and len(contenu) != taille):
-                raise ValueError("le telechargement differe de l'original")
-            cible = emplacement_libre(dest, cle)
-            write_with_retry(cible, contenu, root)
-            if empreinte(cible) != original:
-                raise ValueError("le fichier relu sur le NAS differe de l'original")
-            noms_du_dossier(cible.parent).add(cible.name)
-            noter_manifeste(cle, cible, len(contenu), original)
-            copies += 1
-            verifies += 1
         except Exception as e:
             manquants.append(cle)
             log(f"  ERREUR {cle} : {e}")
-    log(f"  {bucket} : {verifies}/{len(paths)} verifie(s) a l'identique, dont {copies} nouvelle(s) copie(s), "
-        f"{len(manquants)} manquant(s), {ignores} rejete(s) volontairement non copie(s).")
+    log(f"  {bucket} : {verifies}/{len(paths)} verifie(s) a l'identique, dont {copies} copie(s) et {deplaces} deplacement(s), "
+        f"{len(manquants)} manquant(s), {ignores} rejete(s) ou signature(s) volontairement non copie(s).")
     return verifies, copies, manquants
 
 
@@ -698,9 +923,18 @@ def main():
     verifies = copies = 0
     echecs = 0 if liste_ok else 1
     manquants = []
+    anciens = lire_manifeste()
+    listes = {}
     for bucket in espaces:
         try:
-            v, c, m = backup_bucket(bucket, cls)
+            log(f"Listage de {bucket}...")
+            listes[bucket] = list_all_objects(bucket)
+        except Exception as e:
+            echecs += 1
+            log(f"  ECHEC complet sur {bucket} (sera retente au prochain lancement) : {e}")
+    for bucket, paths in listes.items():
+        try:
+            v, c, m = backup_bucket(bucket, cls, paths, anciens)
             verifies += v
             copies += c
             manquants += m
@@ -708,7 +942,15 @@ def main():
             echecs += 1
             log(f"  ECHEC complet sur {bucket} (sera retente au prochain lancement) : {e}")
 
+    # seulement si tout a ete liste et verifie : sinon on risquerait de retirer une copie encore utile
+    if not echecs and not manquants:
+        try:
+            retirer_rejetes(anciens, {f"{b}/{p}" for b, paths in listes.items() for p in paths})
+        except Exception as e:
+            echecs += 1
+            log(f"  ERREUR retrait des rejetes : {e}")
     if not SIMULATION:
+        supprimer_dossiers_vides()
         try:
             ecrire_manifeste()
         except Exception as e:

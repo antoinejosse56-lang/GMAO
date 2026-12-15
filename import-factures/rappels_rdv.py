@@ -157,10 +157,14 @@ def main():
     token = gc.get_access_token()
     users = gc.fetch_all("users", {"select": "*"})
     targets = [u for u in users if (u.get("email") or "").lower() in gc.REMINDER_EMAILS]
+    assets = {a["id"]: a for a in gc.fetch_all("assets", {"select": "id,category"})}
+    tous = want
     for user in targets:
         cal = gc.ensure_user_calendar(token, user)
         if not cal:
             continue
+        # controle technique : seulement pour les vehicules qui concernent cette personne
+        want = {k: v for k, v in tous.items() if not k.startswith("ct:") or gc.concerne(user, assets.get(k[3:]))}
         have = list_managed(token, cal)
         for key, ev in have.items():
             if key not in want:

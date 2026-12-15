@@ -114,7 +114,10 @@ def dossier_fournisseur(parent, entreprise):
 
 
 def dest_facture(root, ext, date_str, entreprise, description, bien=None, equipment=None):
-    """<root>/<bien>/<zone>/Factures/<fournisseur>/<annee>.<mois>.<Entreprise>.<Description>.ext"""
+    """<root>/<bien>/<zone>/Factures/<fournisseur>/<annee>.<mois>.<Entreprise>.<Description>.ext
+    Sans bien ni equipement : <root>/Factures non classées/<fichier>, sans sous-dossier."""
+    if not split_bien(bien) and not equipment:
+        return Path(root) / "Factures non classées" / dest_filename(ext, date_str, entreprise, description)
     dossier = dest_folder(root, "Factures", bien=bien, equipment=equipment)
     return dossier / dossier_fournisseur(dossier, entreprise) / dest_filename(ext, date_str, entreprise, description)
 

@@ -544,10 +544,14 @@ def process_file(path: Path, tenant_names: list):
     # candidate (evite aussi qu'une vieille facture ne soit retenue par
     # coincidence de montant comme seul candidat "sur - donc auto-rapprochee
     # a tort).
-    date_cutoff = datetime.now().date() - timedelta(days=365)
+    # La fenetre part de la periode du releve et non d'aujourd'hui (13/12/2026) : un releve
+    # d'une annee passee ne doit pas etre rapproche avec des factures recentes au meme montant.
+    fin = period_end or datetime.now().date()
+    mini = min((period_start or fin) - timedelta(days=90), fin - timedelta(days=365))
+    maxi = fin + timedelta(days=45)
     unrapprochees = [
         f for f in factures
-        if not f.get("rapproche") and (not f.get("date") or datetime.strptime(f["date"][:10], "%Y-%m-%d").date() >= date_cutoff)
+        if not f.get("rapproche") and (not f.get("date") or mini <= datetime.strptime(f["date"][:10], "%Y-%m-%d").date() <= maxi)
     ]
 
     anomalies = []
