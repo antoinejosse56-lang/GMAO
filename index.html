@@ -346,7 +346,7 @@ function estPaye(f){return !!f.date_paiement;}
 // Motifs de facture predefinis, utilises pour classer les factures archivees
 // par sous-dossier (facilite la recherche en cas de revente d'un bien/zone).
 // "Autre" reste toujours possible via saisie libre a cote du select.
-const MOTIFS=['Entretien','Rénovation','Travaux','Études','Médicale','Diagnostiques','Achat électroménager','Achat outillage','Consommables','Énergie','Eau','Taxe foncière','Taxe et impôts'];
+const MOTIFS=['Entretien','Rénovation','Travaux','Études','Médicale','Diagnostiques','Achat électroménager','Achat outillage','Achat matériel','Consommables','Énergie','Eau','Taxe foncière','Taxe et impôts'];
 // Tarif moyen (TTC/m3) a repercuter aux locataires pour leur consommation
 // d'eau, deduit de la derniere facture d'eau reelle enregistree (montant_ttc
 // / consommation_m3) plutot que ressaisi a la main a chaque releve - evite
@@ -7649,6 +7649,8 @@ function renderFactures(){
     const bienOptsBase=buildBienOptsBase();
     const assetOptsBase=[{v:'',l:'— Aucun véhicule —'},...S.assets.filter(a=>a.category==='Véhicule'||a.category==='Bateau').map(a=>({v:a.id,l:a.name+(a.location?' — '+a.location:'')}))];
     const personneOptsBase=[{v:'',l:'— Aucune personne —'},...S.famille.map(p=>({v:p.id,l:p.prenom+(p.nom?' '+p.nom:'')}))];
+    const toolOptsBase=[{v:'',l:'— Aucun outil —'},...(isAdmin()?[{v:'__new__',l:'+ Nouvel outil…'}]:[]),...[...(S.tools||[])].sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(t=>({v:t.id,l:t.name+(t.category?' — '+t.category:'')}))];
+    const toolOptsFor=(sel)=>renderOpts(toolOptsBase,sel);
     const woOptsBase=[{v:'',l:'— Aucun BT —'},{v:'__new__',l:'+ Nouveau BT…'},...[...S.workOrders].sort((a,b)=>new Date(b.date)-new Date(a.date)).map(w=>({v:w.id,l:w.title+(w.status==='done'?' (terminé)':'')}))];
     const bienOptsFor=(sel)=>renderOpts(bienOptsBase,sel);
     const assetOptsFor=(sel)=>renderOpts(assetOptsBase,sel);
@@ -7693,7 +7695,7 @@ function renderFactures(){
         <span style="font-size:12px;color:var(--text2);margin-left:auto">Affichage de ${pendingVisible.length} sur ${pending.length}</span>
       </div>` :''}
       ${pending.length>0?`<div style="overflow-x:auto"><table>
-        <thead><tr><th><input type="checkbox" id="fav-select-all"></th><th>Date facture</th><th>Fichier</th><th>Entreprise</th><th>Description</th><th>Montant TTC</th><th>Bien / Local</th><th>Véhicule</th><th>Personne</th><th>BT lié</th><th>Chantier</th><th>Motif</th><th>Compte</th><th>Date paiement</th><th>Actions</th></tr></thead>
+        <thead><tr><th><input type="checkbox" id="fav-select-all"></th><th>Date facture</th><th>Fichier</th><th>Entreprise</th><th>Description</th><th>Montant TTC</th><th>Bien / Local</th><th>Véhicule</th><th>Outil</th><th>Personne</th><th>BT lié</th><th>Chantier</th><th>Motif</th><th>Compte</th><th>Date paiement</th><th>Actions</th></tr></thead>
         <tbody>
         ${pendingVisible.map(f=>{
           const fileUrl=favFileUrl(f);
@@ -7725,6 +7727,7 @@ function renderFactures(){
               <select class="fav-tenant" data-fav-id="${f.id}" title="Utilisé seulement par le bouton 📄 (classer comme document) : rattache aussi le document à ce locataire" style="display:${f.bien&&tenantsOfBien(f.bien).length?'block':'none'};width:100%;margin-top:4px;padding:5px 7px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:11px">${tenantOptionsHtml(f.bien||'','','📄 Document : locataire (facultatif)')}</select>
             </td>
             <td style="vertical-align:top"><select class="fav-asset" data-fav-id="${f.id}" style="width:160px;padding:5px 7px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px">${assetOptsFor(f.asset_id||'')}</select></td>
+            <td style="vertical-align:top"><select class="fav-tool" data-fav-id="${f.id}" title="Achat d'outillage non lié à un bien : la facture est rangée avec l'outil" style="width:150px;padding:5px 7px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px">${toolOptsFor(f.tool_id||'')}</select></td>
             <td style="vertical-align:top"><select class="fav-personne" data-fav-id="${f.id}" style="width:140px;padding:5px 7px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px">${personneOptsFor(f.famille_id||'')}</select></td>
             <td style="vertical-align:top"><select class="fav-wo" data-fav-id="${f.id}" style="width:160px;padding:5px 7px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px">${woOptsFor(f.wo_id||'')}</select></td>
             <td style="vertical-align:top"><select class="fav-chantier" data-fav-id="${f.id}" style="width:150px;padding:5px 7px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);font-size:12px">${chantierOptsFor(f.chantier_id||'')}</select></td>
@@ -7827,6 +7830,10 @@ function renderFactures(){
     }else if(f.asset_id){
       const asset=S.assets.find(a=>a.id===f.asset_id);
       top=asset?'🚗 '+asset.name:SANS_BIEN;sub='';
+    }else if(f.tool_id){
+      // Achat d'outillage non lie a un bien : un seul groupe « Outillage », un sous-titre par outil.
+      const outil=(S.tools||[]).find(t=>t.id===f.tool_id);
+      top='🔧 Outillage';sub=outil?outil.name:'';
     }else if(f.famille_id){
       const personne=S.famille.find(p=>p.id===f.famille_id);
       top=personne?'👤 '+personne.prenom+(personne.nom?' '+personne.nom:''):SANS_BIEN;sub='';
@@ -11121,6 +11128,12 @@ function renderModal(){
         </select>
       </div>
     </div>
+    <div class="form-group"><label>Outil lié (optionnel — achat d'outillage non lié à un bien)</label>
+      <select id="fac-tool">
+        <option value="">— Aucun outil —</option>
+        ${[...(S.tools||[])].sort((a,b)=>(a.name||'').localeCompare(b.name||'')).map(t=>`<option value="${t.id}" ${f.tool_id===t.id?'selected':''}>${t.name}${t.category?' — '+t.category:''}</option>`).join('')}
+      </select>
+    </div>
     <div class="form-group"><label>Chantier lié (optionnel, sans passer par un BT) <span style="font-size:11px;color:var(--text2);font-weight:400" id="fac-chantier-hint">${bienVal?'— filtré sur ce bien':''}</span></label>
       <select id="fac-chantier" onchange="document.getElementById('fac-wo').innerHTML=computeFilteredWoOpts(document.getElementById('fac-bien')?.value,this.value,'',false,document.getElementById('fac-asset')?.value)">
         ${chantierOptsHtml}
@@ -11443,7 +11456,11 @@ function renderModal(){
       <input id="m-tl-detail" value="${t.location_detail||''}" placeholder="Détail : étagère, rang..." style="margin-top:6px">
     </div>
     <div class="form-group"><label>Description</label><input id="m-tdesc" value="${t.description||''}"></div>
-    <div class="form-group"><label>Notes</label><input id="m-tnotes" value="${t.notes||''}"></div>${mf}`;}
+    <div class="form-group"><label>Notes</label><input id="m-tnotes" value="${t.notes||''}"></div>
+    ${m.type==='edit-tool'?(()=>{
+      const fl=(S.factures||[]).filter(f=>f.tool_id===t.id).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+      return fl.length?`<div class="form-group"><label>Factures liées (${fl.length} — ${fmt(fl.reduce((s,f)=>s+parseFloat(f.montant_ttc||0),0))})</label>${fl.map(f=>`<div style="font-size:12px;padding:3px 0;border-bottom:0.5px solid var(--border)">${dateLabel(f.date)} · ${f.fournisseur||''} · ${fmt(f.montant_ttc)}${f.description?' · '+f.description:''}</div>`).join('')}</div>`:'';
+    })():''}${mf}`;}
 
   if(m.type==='qr-mt'){
     const mt=m.mt;
@@ -13720,7 +13737,7 @@ async function saveModal(){
     const rec={fournisseur:fourn,date:q('fac-date')?.value||null,
       categorie:q('fac-cat')?.value||null,compte:q('fac-compte')?.value||'savadur',
       bien:q('fac-bien')?.value||null,wo_id:q('fac-wo')?.value||null,
-      asset_id:q('fac-asset')?.value||null,famille_id:q('fac-personne')?.value||null,
+      asset_id:q('fac-asset')?.value||null,tool_id:q('fac-tool')?.value||null,famille_id:q('fac-personne')?.value||null,
       chantier_id:q('fac-chantier')?.value||null,
       motif:q('fac-motif-autre')?.value.trim()||q('fac-motif')?.value||null,
       montant_ht:parseFloat(q('fac-ht')?.value)||0,
@@ -16577,6 +16594,8 @@ function bindAll(){
     const entreprise=(document.querySelector('.fav-entreprise[data-fav-id="'+id+'"]')?.value||'').trim();
     const montant=parseFloat(document.querySelector('.fav-montant[data-fav-id="'+id+'"]')?.value);
     const assetId=document.querySelector('.fav-asset[data-fav-id="'+id+'"]')?.value||'';
+    const toolIdBrut=document.querySelector('.fav-tool[data-fav-id="'+id+'"]')?.value||'';
+    const toolId=toolIdBrut==='__new__'?'':toolIdBrut;
     const familleId=document.querySelector('.fav-personne[data-fav-id="'+id+'"]')?.value||'';
     const woId=document.querySelector('.fav-wo[data-fav-id="'+id+'"]')?.value||'';
     const chantierId=document.querySelector('.fav-chantier[data-fav-id="'+id+'"]')?.value||'';
@@ -16617,7 +16636,7 @@ function bindAll(){
         const chantierDirect=S.chantiers.find(c=>c.id===chantierId);
         if(chantierDirect)bien=chantierDirect.bien?(chantierDirect.bien+' - '+chantierDirect.nom):chantierDirect.nom;
       }
-      if(!bien&&!assetId&&!familleId&&!woId&&!chantierId){alert('Sélectionnez au moins un bien, un équipement, une personne, un bon de travaux ou un chantier avant validation');return;}
+      if(!bien&&!assetId&&!toolId&&!familleId&&!woId&&!chantierId){alert('Sélectionnez au moins un bien, un équipement, un outil, une personne, un bon de travaux ou un chantier avant validation');return;}
       parts=[{bien,montant}];
     }else{
       parts=splitLines.map(line=>({
@@ -16638,7 +16657,7 @@ function bindAll(){
     const insertedIds=[];
     for(const part of parts){
       const rec={fournisseur:entreprise,date:dateFacture||new Date().toISOString().slice(0,10),montant_ttc:part.montant,
-        bien:part.bien||null,asset_id:assetId||null,famille_id:familleId||null,description:description||null,
+        bien:part.bien||null,asset_id:assetId||null,tool_id:toolId||null,famille_id:familleId||null,description:description||null,
         motif:motif||null,wo_id:woId||null,chantier_id:chantierId||null,document_url:rapide?null:documentUrl,compte:compteFav,rapproche:false,
         date_paiement:datePaiement||null,consommation_m3:motif==='Eau'?consoEau:null};
       if(rapide){rec.drive_url=documentUrl;rec.categorie=fav.categorie||null;}
@@ -16649,7 +16668,7 @@ function bindAll(){
     }
     const{error:updErr}=await sb.from('factures_a_valider').update({
       statut:'valide',facture_id:insertedIds[0],traite_at:new Date().toISOString(),
-      entreprise,montant_ttc:montant,bien:parts[0].bien||null,asset_id:assetId||null,famille_id:familleId||null,
+      entreprise,montant_ttc:montant,bien:parts[0].bien||null,asset_id:assetId||null,tool_id:toolId||null,famille_id:familleId||null,
       motif:motif||null,wo_id:woId||null,chantier_id:chantierId||null,description:description||null,date_facture:dateFacture||null
     }).eq('id',id);
     if(updErr){alert('Facture enregistrée, mais erreur de mise à jour du suivi : '+updErr.message);}
@@ -16818,6 +16837,24 @@ function bindAll(){
         });
         sel.value=data.id;
       }
+    };
+  });
+  // "+ Nouvel outil" cree l'outil a la volee (nom seul, statut disponible ; categorie et rangement se
+  // completent plus tard dans l'inventaire), sans render() pour ne pas perdre les saisies en cours,
+  // puis l'ajoute a tous les selects Outil affiches.
+  document.querySelectorAll('.fav-tool').forEach(sel=>{
+    sel.onchange=async()=>{
+      if(sel.value!=='__new__')return;
+      const nom=prompt("Nom du nouvel outil (ex : Perceuse Bosch GSB 18V) :");
+      if(!nom||!nom.trim()){sel.value='';return;}
+      const{data,error}=await sb.from('tools').insert({name:nom.trim(),status:'available'}).select().single();
+      if(error){alert('Erreur création outil : '+error.message);sel.value='';return;}
+      S.tools.push(data);
+      const optHtml=`<option value="${data.id}">${String(data.name).replace(/</g,'&lt;')}</option>`;
+      document.querySelectorAll('.fav-tool').forEach(s=>{
+        s.querySelector('option[value="__new__"]')?.insertAdjacentHTML('afterend',optHtml);
+      });
+      sel.value=data.id;
     };
   });
   document.querySelectorAll('.fav-add-split').forEach(btn=>btn.onclick=()=>{
