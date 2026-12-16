@@ -1201,6 +1201,52 @@ function ligneConstatsHtml(s){
       <button type="button" class="btn btn-d btn-sm" data-signature-annuler="${s.id}" title="Annuler la demande">✕</button>`:''}
   </div>`;
 }
+// Documents d'un locataire, ouverts depuis sa ligne (liste des locataires) sans
+// passer par sa fiche. La derniere attestation d'assurance vient en premier.
+function documentsLocataireHtml(t){
+  const vus=new Set();
+  const ligne=(titre,url,sous,badge)=>{
+    const cle=String(url||'').split('?')[0];
+    if(!cle||vus.has(cle))return '';
+    vus.add(cle);
+    return `<div class="row" style="flex-wrap:wrap">
+      <div class="fg"><div class="fgs" style="font-size:12px">${escSig(titre)} ${badge||''}</div>${sous?`<div class="fgsub">${escSig(sous)}</div>`:''}</div>
+      <a href="${escSig(url)}" target="_blank" class="btn btn-sm">👁 Ouvrir</a>
+    </div>`;
+  };
+  const bloc=(titre,lignes)=>{const h=lignes.join('');return h?`<div class="sec" style="margin-top:14px;margin-bottom:6px">${titre}</div>${h}`:'';};
+  const du=d=>d?'du '+dateLabel(d):'';
+  const rattaches=(S.bienDocuments||[]).filter(d=>d.tenant_id===t.id&&d.document_url)
+    .sort((a,b)=>String(b.date||b.created_at||'').localeCompare(String(a.date||a.created_at||'')));
+  const attestation=t.assurance_url||rattaches.find(d=>/attestation.*(assurance|habitation|multirisque)|assurance habitation/i.test(d.type||''))?.document_url;
+
+  const assurance=bloc('🛡 Assurance habitation',[ligne('Dernière attestation',attestation,'',t.assurance_url&&assuranceDateDisponible()?assuranceBadge(t):'')])
+    ||'<div class="sec" style="margin-bottom:6px">🛡 Assurance habitation</div><div style="font-size:12px;color:var(--text2)">Aucune attestation enregistrée.</div>';
+
+  const edls=(S.logementEdl||[]).filter(e=>e.tenant_id===t.id&&e.pdf_url).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+  const bail=bloc('📝 Bail et états des lieux',[
+    ligne('Bail',t.bail_url,t.date_entree?'Entrée le '+dateLabel(t.date_entree):''),
+    ...edls.map(e=>ligne('État des lieux '+(e.type==='sortie'?'de sortie':"d'entrée"),e.pdf_url,du(e.date))),
+    ligne('État des lieux',t.edl_url,''),
+  ]);
+
+  const signes=bloc('✍️ Documents signés à distance',(S.signatures||[]).filter(s=>s.tenant_id===t.id&&!s.annule_le).flatMap(s=>[
+    ...Object.entries(s.exemplaires||{}).map(([i,c])=>ligne(s.documents?.[i]?.titre||'Document signé',urlCoffre(c.chemin),s.nom+(s.signe_le?' · signé le '+dateLabel(s.signe_le):''))),
+    ligne('Attestation de signature',s.attestation_url,s.nom),
+  ]));
+
+  const diags=bloc('🔎 Diagnostics remis avec le bail',Object.entries(DIAG_LABELS).map(([k,label])=>{
+    const d=t.bail_data?.['diag_'+k];
+    return ligne(label,d?.url,du(d?.date));
+  }));
+
+  const autres=bloc('📁 Autres documents',rattaches.map(d=>ligne(d.type||d.fichier_nom||'Document',d.document_url,du(d.date))));
+
+  const pieces=canEdit()?bloc('📎 Pièces justificatives',(t.identite_photos||[]).map(p=>ligne(p.label||'Document',p.url,p.date?'ajouté le '+dateLabel(p.date):''))):'';
+
+  return assurance+bail+signes+diags+autres+pieces;
+}
+
 function signaturesHtml(t){
   const lignes=(S.signatures||[]).filter(s=>s.tenant_id===t.id);
   const aUnEdl=(S.logementEdl||[]).some(e=>e.tenant_id===t.id);
@@ -6776,9 +6822,10 @@ function renderLocatif(){
           +'<td style="font-weight:500">'+fmt(t.loyer_ref)+'</td>'
           +'<td style="font-size:12px">'+(t.charges?fmt(t.charges):'—')+'</td>'
           +'<td style="font-size:12px">'+(t.date_entree?new Date(t.date_entree).toLocaleDateString('fr-FR'):'—')+'</td>'
-          +(assuranceDateDisponible()?'<td style="white-space:nowrap">'+(inactive?'—':assuranceBadge(t))+'</td>':'')
+          +(assuranceDateDisponible()?'<td style="white-space:nowrap">'+(inactive?'—':t.assurance_url?'<a href="'+escSig(t.assurance_url)+'" target="_blank" title="Ouvrir la dernière attestation" style="text-decoration:none">'+assuranceBadge(t)+'</a>':assuranceBadge(t))+'</td>':'')
           +'<td><span class="badge '+(inactive?'bgray':t.actif===false?'bgray':'bgreen')+'">'+(inactive?'Inactif':'Actif')+'</span></td>'
           +'<td style="white-space:nowrap">'
+            +'<button class="btn btn-sm" data-tenant-docs="'+t.id+'" title="Documents du locataire">&#128196; Documents</button> '
             +(canEdit()?'<button class="btn btn-sm" data-edit-tenant="'+t.id+'">&#9998;</button> ':'')
             +(canEdit()&&!inactive?'<button class="btn btn-sm" data-tenant-depart="'+t.id+'" title="Marquer le départ du locataire">&#128682;</button>':'')
           +'</td>'
@@ -6814,7 +6861,7 @@ function renderLocatif(){
     const unmatchedBlock=unmatched.length?'<div class="card" style="margin-bottom:16px">'
       +'<div style="font-size:13px;font-weight:600;color:var(--text2);margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--border)">❓ Logement non identifié</div>'
       +'<div style="overflow-x:auto"><table><thead><tr><th>Logement</th><th>Locataire</th><th>Type</th><th>Loyer</th><th></th></tr></thead><tbody>'
-      +unmatched.map(function(t){return '<tr><td style="font-size:12px">'+(t.logement||'—')+'</td><td>'+t.nom+'</td><td>'+fmt(t.loyer_ref)+'</td><td>'+(canEdit()?'<button class="btn btn-sm" data-edit-tenant="'+t.id+'">&#9998;</button>':'')+'</td></tr>';}).join('')
+      +unmatched.map(function(t){return '<tr><td style="font-size:12px">'+(t.logement||'—')+'</td><td>'+t.nom+'</td><td>'+fmt(t.loyer_ref)+'</td><td style="white-space:nowrap"><button class="btn btn-sm" data-tenant-docs="'+t.id+'" title="Documents du locataire">&#128196; Documents</button> '+(canEdit()?'<button class="btn btn-sm" data-edit-tenant="'+t.id+'">&#9998;</button>':'')+'</td></tr>';}).join('')
       +'</tbody></table></div></div>':'';
     return tabBar
       +'<div style="display:flex;justify-content:flex-end;margin-bottom:12px">'
@@ -12011,6 +12058,16 @@ function renderModal(){
     <div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" class="btn" id="mc2">Fermer</button><button type="button" class="btn" id="mention-refaire">↩ Faire recommencer</button></div>`;
   }
 
+  if(m.type==='tenant-docs'){
+    const t=m.tenant||{};
+    html=`${mhd('📄 '+(t.nom||'')+(t.logement?' — '+t.logement:''))}
+    ${documentsLocataireHtml(t)}
+    <div style="display:flex;justify-content:space-between;gap:8px;margin-top:16px;flex-wrap:wrap">
+      ${canEdit()?`<button type="button" class="btn btn-sm" data-field-docs="${t.id}">📁 Tous les documents du logement</button>`:'<span></span>'}
+      <button class="btn" id="mc2">Fermer</button>
+    </div>`;
+  }
+
   if(m.type==='field-documents'){
     // Version autonome des cartes "Fiche du logement" + "Diagnostics" de
     // topoAssetPanel (Topologie), pour y acceder depuis le mode terrain sans
@@ -16197,6 +16254,12 @@ function bindAll(){
     S.modal={type:'field-documents',tenant:t};render();
     // une signature a pu arriver depuis l'ouverture de l'application
     if(isAdmin()){await Promise.all([chargerSignatures(),relireDocumentsLocataire(t)]);if(S.modal?.type==='field-documents'&&S.modal.tenant===t)render();}
+  });
+  document.querySelectorAll('[data-tenant-docs]').forEach(el=>el.onclick=async()=>{
+    const t=S.tenants.find(x=>x.id===el.dataset.tenantDocs);
+    if(!t)return;
+    S.modal={type:'tenant-docs',tenant:t};render();
+    if(isAdmin()){await Promise.all([chargerSignatures(),relireDocumentsLocataire(t)]);if(S.modal?.type==='tenant-docs'&&S.modal.tenant===t)render();}
   });
   lierSignatures();
   lierTravaux();
