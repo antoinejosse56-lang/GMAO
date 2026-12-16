@@ -4760,7 +4760,7 @@ function updateCreditTypeUI(el){
   const wrap=el.closest('.credit-link-row');
   if(!wrap)return;
   const type=wrap.querySelector('.credit-type').value;
-  wrap.querySelector('.credit-loyer-fields').style.display=type==='eau'?'none':'';
+  wrap.querySelector('.credit-loyer-fields').style.display=(type==='eau'||type==='caution')?'none':'';
   wrap.querySelector('.credit-eau-fields').style.display=type==='eau'?'':'none';
   if(type==='eau'){
     const tenantId=wrap.querySelector('.credit-tenant').value;
@@ -4779,6 +4779,13 @@ function updateCreditCheckInfo(el){
   const type=wrap.querySelector('.credit-type').value;
   const tenantId=wrap.querySelector('.credit-tenant').value;
   if(!tenantId){info.textContent='';return;}
+  if(type==='caution'){
+    const tc=S.tenants.find(x=>x.id===tenantId);
+    const fe=n=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'}).format(n||0);
+    info.textContent=tc?`Dépôt de garantie enregistré : ${fe(tc.caution)}${tc.caution_recue_date?' (déjà reçu le '+dateLabel(tc.caution_recue_date)+')':''}`:'';
+    info.style.color='var(--text2)';
+    return;
+  }
   if(type==='eau'){
     wrap.querySelector('.credit-releve').innerHTML=waterReleveOptsFor(tenantId,'');
     info.textContent='';
@@ -4820,6 +4827,23 @@ async function resolveReleveCreditAnomaly(releveId,idx,type,tenantId,extra){
     if(error){alert('Erreur : '+error.message);return;}
     rel.paye=true;
     label=`Facture d'eau — ${tenant?.nom||'—'}`;
+  }else if(type==='caution'){
+    // Depot de garantie recu par virement : aucune quittance de loyer n'est necessaire.
+    // On date la reception sur la fiche locataire (et on y met le montant s'il est vide).
+    const fe=n=>new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'}).format(n||0);
+    const montant=Math.round(Math.abs(parseFloat(anomaly.montant))*100)/100;
+    const dep=parseFloat(tenant?.caution||0);
+    const tpatch={caution_recue_date:anomaly.date};
+    if(!dep){
+      tpatch.caution=montant;
+    }else if(Math.abs(dep-montant)>0.01){
+      if(!confirm(`Le dépôt de garantie enregistré sur la fiche (${fe(dep)}) est différent du virement (${fe(montant)}).\n\nEnregistrer ${fe(montant)} comme dépôt reçu le ${new Date(anomaly.date).toLocaleDateString('fr-FR')} ?`))return;
+      tpatch.caution=montant;
+    }
+    const{error}=await sb.from('tenants').update(tpatch).eq('id',tenantId);
+    if(error){alert('Erreur : '+error.message);return;}
+    Object.assign(tenant,tpatch);
+    label=`Dépôt de garantie ${fe(montant)} reçu le ${new Date(anomaly.date).toLocaleDateString('fr-FR')} — ${tenant.nom}`;
   }else{
     const rp=S.rentPayments.find(p=>p.tenant_id===tenantId&&p.mois_num===extra.mois&&p.annee===extra.annee);
     if(!rp){alert('Aucune quittance trouvée pour ce locataire à cette période — saisissez d\'abord le loyer de ce mois avant de le rapprocher.');return;}
@@ -4838,6 +4862,15 @@ async function resolveReleveCreditAnomaly(releveId,idx,type,tenantId,extra){
   if(err2){alert('Rapproché, mais erreur de mise à jour du rapport : '+err2.message);}
   Object.assign(r,patch);
   render();
+  // Attestation de reception de caution : meme presentation que les quittances de loyer,
+  // generee avec la vraie date du virement ; apercu et confirmation avant tout envoi.
+  if(type==='caution'&&tenant){
+    if(!tenant.email){alert('Dépôt de garantie enregistré. Pas d\'email pour ce locataire : l\'attestation peut être imprimée depuis sa fiche.');return;}
+    if(confirm(`Dépôt de garantie enregistré pour ${tenant.nom}.\n\nGénérer l'attestation de réception de caution (aperçu avant envoi) ?`)){
+      try{await sendCautionRecu(tenant,parseFloat(tenant.caution),new Date(anomaly.date).toLocaleDateString('fr-FR'));}
+      catch(e){alert('Erreur : '+e.message);}
+    }
+  }
 }
 // Retire definitivement une anomalie une fois que toutes ses parts (voir
 // ci-dessus) ont ete traitees - separe du rapprochement lui-meme pour
@@ -4872,6 +4905,7 @@ function linkReleveCredit(btn){
   const tenantId=wrap.querySelector('.credit-tenant').value;
   const extra=type==='eau'
     ?{releveId:wrap.querySelector('.credit-releve').value}
+    :type==='caution'?{}
     :{mois:parseInt(wrap.querySelector('.credit-mois').value),annee:parseInt(wrap.querySelector('.credit-annee').value),part:wrap.querySelector('.credit-part').value};
   resolveReleveCreditAnomaly(
     wrap.dataset.releveId,parseInt(wrap.dataset.anomalyIdx),
@@ -4936,6 +4970,7 @@ function anomalyLine(r,a,i){
       <select class="credit-type" onchange="updateCreditTypeUI(this)" style="font-size:11px;padding:4px 6px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text)">
         <option value="loyer">Loyer / CAF</option>
         <option value="eau">Facture d'eau</option>
+        <option value="caution" ${/d[ée]p[oô]t|caution/i.test(a.suggestion||'')?'selected':''}>Dépôt de garantie</option>
       </select>
       <select class="credit-tenant" onchange="updateCreditTypeUI(this)" style="font-size:11px;padding:4px 6px;border:0.5px solid var(--border2);border-radius:var(--radius);background:var(--bg);color:var(--text);max-width:220px">${tenantsLinkOptsFor('')}</select>
       <span class="credit-loyer-fields" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
@@ -12298,7 +12333,7 @@ function renderModal(){
       <div class="form-group"><label>Charges mensuelles (€)</label><input id="m-tch" type="number" value="${t.charges||0}"></div>
     </div>
     <div class="g2c">
-      <div class="form-group"><label>Caution (€)</label><input id="m-tcau" type="number" value="${t.caution||0}"></div>
+      <div class="form-group"><label>Caution (€)${t.caution_recue_date?' <span style="font-size:11px;color:var(--green);font-weight:400">— reçue le '+dateLabel(t.caution_recue_date)+'</span>':''}</label><input id="m-tcau" type="number" value="${t.caution||0}"></div>
       <div class="form-group"><label>Dette actuelle (€)</label><input id="m-tdet" type="number" value="${t.dette||0}"></div>
     </div>
     <div class="g2c">
@@ -12362,7 +12397,7 @@ function renderModal(){
       <button type="button" class="btn btn-sm" data-field-docs="${t.id}" style="flex:1">📄 Documents & pièces justificatives</button>
     </div>
     <div style="display:flex;gap:8px;margin-bottom:4px;flex-wrap:wrap">
-      <button type="button" class="btn btn-sm" id="btn-send-caution-recu" style="flex:1" ${t.email?'':'disabled title="Aucun email renseigné pour ce locataire"'}>🧾 Quittance de dépôt de garantie</button>
+      <button type="button" class="btn btn-sm" id="btn-send-caution-recu" style="flex:1" ${t.email?'':'disabled title="Aucun email renseigné pour ce locataire"'}>🧾 Attestation de réception de caution</button>
     </div>
     ${mf}`;
   }
@@ -16178,12 +16213,12 @@ function bindAll(){
     const montantStr=document.getElementById('m-tcau')?.value||t.caution||0;
     const montant=parseFloat(montantStr)||0;
     if(!montant){alert('Aucun montant de dépôt de garantie renseigné.');return;}
-    const dateReglement=new Date().toLocaleDateString('fr-FR');
+    const dateReglement=(t.caution_recue_date?new Date(t.caution_recue_date):new Date()).toLocaleDateString('fr-FR');
     btnSendCaution.disabled=true;btnSendCaution.textContent='⏳ Génération...';
     try{
       if(await sendCautionRecu(t,montant,dateReglement))noterQuittanceDepot(t);
     }catch(e){alert('Erreur : '+e.message);}
-    finally{btnSendCaution.disabled=false;btnSendCaution.textContent='🧾 Quittance de dépôt de garantie';}
+    finally{btnSendCaution.disabled=false;btnSendCaution.textContent='🧾 Attestation de réception de caution';}
   };
 
   document.querySelectorAll('.sig-person-card').forEach(el=>el.onclick=()=>openSigPopupFor(el));
@@ -19228,7 +19263,7 @@ function buildCautionRecuHtml(tenant,montant,dateReglement,fmt,showPrintBar=true
     +'.sig{margin-top:50px;display:flex;justify-content:space-between;align-items:flex-end}'
     +'.mention{font-size:10px;color:#aaa;margin-top:20px;padding-top:10px;border-top:1px solid #eee}';
   const pb='<div class="pb" style="position:sticky;top:0;background:#1D9E75;color:#fff;display:flex;align-items:center;justify-content:space-between;padding:10px 20px;margin-bottom:16px">'
-    +'<div><strong>&#128196; Quittance de dépôt de garantie</strong><div style="font-size:11px;opacity:.8">Ctrl+P pour imprimer / sauvegarder en PDF</div></div>'
+    +'<div><strong>&#128196; Attestation de réception de caution</strong><div style="font-size:11px;opacity:.8">Ctrl+P pour imprimer / sauvegarder en PDF</div></div>'
     +'<button onclick="window.print()" style="background:#fff;color:#1D9E75;border:none;padding:8px 18px;border-radius:6px;font-weight:700;cursor:pointer">&#128424; Imprimer</button>'
     +'</div>';
   return '<!DOCTYPE html><html><head><meta charset="UTF-8"><style>'+css+'</style></head><body>'+(showPrintBar?pb:'')
@@ -19237,10 +19272,10 @@ function buildCautionRecuHtml(tenant,montant,dateReglement,fmt,showPrintBar=true
       +'<div><strong>'+bailNom+'</strong><br>'+bailAddr+'<br>'+bailCP+'<br>'+bailEmail+(bailTel?'<br>'+bailTel:'')+'</div>'
       +'<div style="text-align:right"><strong>'+tenant.nom+'</strong><br>'+tenant.logement+'<br>'+adresseLogement+'</div>'
     +'</div>'
-    +'<div class="title">Quittance de dépôt de garantie</div>'
+    +'<div class="title">Attestation de réception de caution</div>'
     +'<div class="sub">Logement : '+(tenant.logement||'—')+'</div>'
     +'<div class="box"><div>REÇU LA SOMME DE</div><div class="somme">'+fmt(montant)+'</div><div>LE '+dateReglement+'</div></div>'
-    +'<div style="font-size:13px;margin:16px 0">Le bailleur soussigné reconnaît avoir reçu de <strong>'+tenant.nom+'</strong>, locataire du logement situé '+adresseLogement+', la somme de <strong>'+fmt(montant)+'</strong> au titre du dépôt de garantie prévu au contrat de location.</div>'
+    +'<div style="font-size:13px;margin:16px 0">Le bailleur soussigné reconnaît avoir reçu de <strong>'+tenant.nom+'</strong>, locataire du logement situé '+adresseLogement+', la somme de <strong>'+fmt(montant)+'</strong> au titre du dépôt de garantie (caution) prévu au contrat de location, et lui en donne quittance.</div>'
     +'<div class="sig">'
       +'<div style="font-size:12px">Fait à Lorient, le '+new Date().toLocaleDateString('fr-FR')+'</div>'
       +'<div style="text-align:right;font-size:13px"><div>'+sigQualite+'</div><div style="font-size:11px;color:#888;margin:4px 0">Signature électronique automatique</div><div style="font-weight:bold;margin-top:40px;border-top:1px solid #222;padding-top:6px;min-width:200px">'+sigNom+'</div></div>'
@@ -19260,12 +19295,12 @@ async function sendCautionRecu(tenant,montant,dateReglement){
   const pdfBlob=await htmlStringToPdfBlob(docHtml);
   const bodyHtml=`<div style="font-family:Arial,sans-serif;max-width:600px;margin:0 auto">
     <p>Bonjour ${tenant.nom},</p>
-    <p>Veuillez trouver ci-joint la quittance attestant du versement de votre dépôt de garantie.</p>
+    <p>Veuillez trouver ci-joint l'attestation de réception de votre dépôt de garantie (caution).</p>
     <p>Cordialement,<br>${fromName}</p>
   </div>`;
   const copyBcc=isDubail?[{email:'savadur56@gmail.com'}]:[];
   return await previewAndConfirmSend(pdfBlob,'Quittance-caution_'+(tenant.nom||'locataire').replace(/[^a-zA-Z0-9]/g,'-')+'.pdf',tenant,{
-    fromEmail,fromName,subject:'Quittance de dépôt de garantie — '+tenant.logement,bodyHtml,bcc:copyBcc,
+    fromEmail,fromName,subject:'Attestation de réception de caution — '+tenant.logement,bodyHtml,bcc:copyBcc,
   });
 }
 

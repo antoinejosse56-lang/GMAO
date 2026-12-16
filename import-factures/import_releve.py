@@ -341,7 +341,7 @@ def _name_tokens(text):
 
 
 def fetch_credit_context():
-    tenants = {t["id"]: t for t in fetch_paged("tenants", {"select": "id,nom,logement,actif"})}
+    tenants = {t["id"]: t for t in fetch_paged("tenants", {"select": "id,nom,logement,actif,caution,caution_recue_date"})}
     since = (datetime.now().date() - timedelta(days=500)).year
     rent = fetch_paged("rent_payments", {
         "select": "id,tenant_id,annee,mois,mois_num,locataire_part,caf,date_loc,date_caf,paye",
@@ -443,6 +443,29 @@ def match_credit(txn, ctx):
             ctx["used"].add(c["key"])
             return {"status": "rapproche", "label": c["label"] + payeur, "releves": c["releves"]}
         return {"status": "suggestion", "suggestion": f"Correspond à : {c['label']} — quittance non validée dans le GMAO{payeur}"}
+    # un meme virement CAF peut regrouper plusieurs locataires (une ligne CAF par locataire, meme date) :
+    # chercher une combinaison de 2 a 4 locataires dont la somme egale le virement
+    if re.search(r"\bcaf\b", txn["name"], re.I):
+        cafs = [c for c in _credit_candidates(txn, ctx) if c["kind"] == "caf" and c["key"] not in ctx["used"]]
+        par_date = {}
+        for c in cafs:
+            par_date.setdefault(c["date"], []).append(c)
+        combos = []
+        for lst in par_date.values():
+            for n in range(2, min(4, len(lst)) + 1):
+                for combo in itertools.combinations(lst, n):
+                    if len({c["tenant_id"] for c in combo}) == n and abs(sum(c["amount"] for c in combo) - amount) < 0.01:
+                        combos.append(combo)
+        if len(combos) == 1:
+            combo = combos[0]
+            label = "Virement CAF groupé : " + " + ".join(c["label"] for c in combo)
+            if all(c["validated"] for c in combo):
+                for c in combo:
+                    ctx["used"].add(c["key"])
+                return {"status": "rapproche", "label": label, "releves": []}
+            return {"status": "suggestion", "suggestion": f"Correspond à : {label} — quittance non validée dans le GMAO"}
+        if len(combos) > 1:
+            return {"status": "suggestion", "suggestion": "Plusieurs regroupements possibles : " + " / ".join(" + ".join(c["label"] for c in cb) for cb in combos[:3])}
     # rien d'identique : pour un credit CAF, montrer ce qui a ete saisi pour aider au controle
     if re.search(r"\bcaf\b", txn["name"], re.I):
         near = {}
@@ -455,6 +478,11 @@ def match_credit(txn, ctx):
                             + f" = {_fmt(sum(float(x['caf']) for x in rows))}" for t, rows in near.items())
             return {"status": "suggestion", "suggestion": f"CAF saisie à cette date : {txt} — reçu {_fmt(amount)}"}
     named = [t for t in tenants.values() if toks & _name_tokens(t.get("nom"))]
+    # depot de garantie : montant egal a la caution de la fiche, pas encore marquee recue
+    cau = [t for t in (named or tenants.values()) if t.get("caution") and abs(float(t["caution"]) - amount) < 0.01
+           and not t.get("caution_recue_date") and t.get("actif") is not False]
+    if cau and (named or len(cau) == 1) and not re.search(r"\bcaf\b", txn["name"], re.I):
+        return {"status": "suggestion", "suggestion": f"Correspond au dépôt de garantie de {cau[0]['nom']} ({_fmt(amount)}) — à lier en « Dépôt de garantie »"}
     if named:
         return {"status": "suggestion", "suggestion": f"Payeur reconnu ({named[0]['nom']}) mais montant/date différents de la part locataire, CAF ou eau saisies"}
     return {"status": "inconnu"}
