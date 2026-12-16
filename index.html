@@ -218,7 +218,7 @@ tr:last-child td{border-bottom:none}
 @keyframes spin{to{transform:rotate(360deg)}}
 .g2c{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 /* barre des rubriques en bas sur telephone : evite d'ouvrir le menu pour changer de page */
-.barre-bas{display:none}
+.barre-bas,.plus-fond{display:none}
 @media(max-width:768px){
   .app{height:100dvh}
   .barre-bas{display:flex;flex-shrink:0;background:var(--bg);border-top:0.5px solid var(--border);padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
@@ -227,6 +227,16 @@ tr:last-child td{border-bottom:none}
   .barre-bas button.on{color:var(--green-text);font-weight:700}
   .barre-bas button.on .ico{background:var(--green-bg)}
   .barre-bas .badge{position:absolute;top:1px;left:calc(50% + 8px);font-size:10px;padding:0 5px}
+  .barre-bas{position:relative;z-index:98}
+  .barre-bas button.ouvert{color:var(--green-text);font-weight:700}
+  .barre-bas button.ouvert .ico{background:var(--green-bg)}
+  .plus-fond{display:block;position:fixed;inset:0;z-index:97;background:rgba(0,0,0,.35)}
+  .plus-fond[hidden]{display:none}
+  .plus-panneau{position:absolute;left:0;right:0;bottom:100%;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:14px 8px 8px;background:var(--bg);border-top:0.5px solid var(--border);border-radius:18px 18px 0 0}
+  .plus-panneau[hidden]{display:none}
+  .barre-bas .plus-panneau button{min-height:74px;font-size:12px;border-radius:12px}
+  .barre-bas .plus-panneau .ico{font-size:26px;padding:8px 14px;background:var(--bg2)}
+  .barre-bas .plus-panneau button.on .ico{background:var(--green-bg)}
   .app .content{padding-bottom:20px}
   .app .mobile-home-btn{display:none}
 }
@@ -3607,6 +3617,13 @@ function menuModele(){
   }
   return{entrees,courante,bascule};
 }
+// Telephone : « Plus » ouvre une grille d'icones au-dessus de la barre.
+const ICONE_PLUS={tools:'🛠️',consommables:'📦',rangements:'🗄️',loans:'🤝',vehicles:'🚗',famille:'👨‍👩‍👧',users:'👥',settings:'⚙️'};
+function plusPanneauHtml({entrees}){
+  const plus=entrees.find(e=>e.id==='plus');
+  if(!plus||plus.enfants.length<2)return '';
+  return `<div class="plus-panneau" id="plus-panneau" hidden>${plus.enfants.map(e=>`<button type="button" class="${e.actif?'on':''}" data-nav="${e.id}"><span class="ico" aria-hidden="true">${ICONE_PLUS[e.base]||'📄'}</span><span>${e.nom}</span>${e.badge?`<span class="badge bred">${e.badge}</span>`:''}</button>`).join('')}</div>`;
+}
 function sousMenuHtml({courante,bascule}){
   if(!courante||(courante.enfants.length<2&&!bascule))return '';
   return `<div class="sous-menu">
@@ -4179,8 +4196,10 @@ function renderApp(){
       </div>
       ${sousMenuHtml(navs)}
       <div class="content">${views[S.view]||''}</div>
+      <div class="plus-fond" id="plus-fond" hidden></div>
       <nav class="barre-bas" aria-label="Rubriques">
-        ${navs.entrees.map(e=>`<button type="button" class="${e.actif?'on':''}" data-nav="${e.cible}"${e.actif?' aria-current="page"':''}><span class="ico" aria-hidden="true">${e.icone}</span><span>${e.id==='plus'?'Plus':e.nom}</span>${e.badge?`<span class="badge bred">${e.badge}</span>`:''}</button>`).join('')}
+        ${plusPanneauHtml(navs)}
+        ${navs.entrees.map(e=>`<button type="button" class="${e.actif?'on':''}" ${e.id==='plus'&&e.enfants.length>1?'data-plus aria-expanded="false"':`data-nav="${e.cible}"`}${e.actif?' aria-current="page"':''}><span class="ico" aria-hidden="true">${e.icone}</span><span>${e.id==='plus'?'Plus':e.nom}</span>${e.badge?`<span class="badge bred">${e.badge}</span>`:''}</button>`).join('')}
       </nav>
     </div>
     <div class="sidebar-overlay" id="sidebar-overlay"></div>
@@ -15920,6 +15939,13 @@ function bindAll(){
   const btnExportRng=document.getElementById('btn-export-rng');
   if(btnExportRng)btnExportRng.onclick=exportRangementsExcel;
   document.querySelectorAll('[data-nav]').forEach(el=>el.onclick=()=>allerPage(el.dataset.nav));
+  const plusOuvrir=ouvert=>{
+    const p=document.getElementById('plus-panneau'),f=document.getElementById('plus-fond'),b=document.querySelector('[data-plus]');
+    if(!p||!f||!b)return;
+    p.hidden=f.hidden=!ouvert;b.classList.toggle('ouvert',ouvert);b.setAttribute('aria-expanded',String(ouvert));
+  };
+  if(document.querySelector('[data-plus]'))document.querySelector('[data-plus]').onclick=()=>plusOuvrir(document.getElementById('plus-panneau')?.hidden);
+  if(document.getElementById('plus-fond'))document.getElementById('plus-fond').onclick=()=>plusOuvrir(false);
   if(document.getElementById('btn-chercher'))document.getElementById('btn-chercher').onclick=ouvrirRecherche;
   document.querySelectorAll('[data-auj]').forEach(el=>el.onclick=()=>aujAller(el.dataset.auj));
   document.querySelectorAll('[data-auj-compte]').forEach(el=>el.onclick=()=>{S.aujCompte=el.dataset.aujCompte;render();});
