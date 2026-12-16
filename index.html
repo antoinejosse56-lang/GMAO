@@ -217,6 +217,19 @@ tr:last-child td{border-bottom:none}
 .spinner{width:32px;height:32px;border:3px solid var(--border);border-top-color:var(--green);border-radius:50%;animation:spin .8s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
 .g2c{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+/* barre des rubriques en bas sur telephone : evite d'ouvrir le menu pour changer de page */
+.barre-bas{display:none}
+@media(max-width:768px){
+  .app{height:100dvh}
+  .barre-bas{display:flex;flex-shrink:0;background:var(--bg);border-top:0.5px solid var(--border);padding:4px 4px calc(4px + env(safe-area-inset-bottom))}
+  .barre-bas button{flex:1;min-width:0;position:relative;background:none;border:0;min-height:54px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;font:inherit;font-size:11px;color:var(--text2);cursor:pointer}
+  .barre-bas .ico{font-size:19px;line-height:1;padding:4px 14px;border-radius:14px}
+  .barre-bas button.on{color:var(--green-text);font-weight:700}
+  .barre-bas button.on .ico{background:var(--green-bg)}
+  .barre-bas .badge{position:absolute;top:1px;left:calc(50% + 8px);font-size:10px;padding:0 5px}
+  .app .content{padding-bottom:20px}
+  .app .mobile-home-btn{display:none}
+}
 </style>
 </head>
 <body>
@@ -4166,6 +4179,9 @@ function renderApp(){
       </div>
       ${sousMenuHtml(navs)}
       <div class="content">${views[S.view]||''}</div>
+      <nav class="barre-bas" aria-label="Rubriques">
+        ${navs.entrees.map(e=>`<button type="button" class="${e.actif?'on':''}" data-nav="${e.cible}"${e.actif?' aria-current="page"':''}><span class="ico" aria-hidden="true">${e.icone}</span><span>${e.id==='plus'?'Plus':e.nom}</span>${e.badge?`<span class="badge bred">${e.badge}</span>`:''}</button>`).join('')}
+      </nav>
     </div>
     <div class="sidebar-overlay" id="sidebar-overlay"></div>
     ${S.view==='mobile_home'?'':`<button class="mobile-home-btn" title="Aujourd’hui" onclick="S.view='mobile_home';render()">&#127968;</button>`}
