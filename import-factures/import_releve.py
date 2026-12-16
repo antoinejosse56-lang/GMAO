@@ -342,7 +342,7 @@ def _name_tokens(text):
 
 def fetch_credit_context():
     tenants = {t["id"]: t for t in fetch_paged("tenants", {"select": "id,nom,logement,actif,caution,caution_recue_date"})}
-    since = (datetime.now().date() - timedelta(days=500)).year
+    since = (datetime.now().date() - timedelta(days=500)).year - 1   # un loyer de l'annee precedente peut etre regle en janvier
     rent = fetch_paged("rent_payments", {
         "select": "id,tenant_id,annee,mois,mois_num,locataire_part,caf,date_loc,date_caf,paye",
         "annee": f"gte.{since}",
@@ -379,6 +379,7 @@ def _credit_candidates(txn, ctx):
         dl = _d(r.get("date_loc"))
         if dl and float(r.get("locataire_part") or 0) > 0.005 and abs((d - dl).days) <= CREDIT_WINDOW_DAYS:
             c = {"kind": "loyer", "tenant_id": r["tenant_id"], "amount": round(float(r["locataire_part"]), 2), "date": dl,
+                 "ord": (r.get("annee") or 0, r.get("mois_num") or 0),
                  "validated": bool(r["paye"]), "key": ("loyer", r["id"]), "releves": [],
                  "label": f"Part locataire {r['mois']} {r['annee']} — {tname(r['tenant_id'])}"}
             cands.append(c)
@@ -416,6 +417,10 @@ def _credit_candidates(txn, ctx):
     return cands
 
 
+def tname_of(ctx, tenant_id):
+    return (ctx["tenants"].get(tenant_id) or {}).get("nom") or "?"
+
+
 def match_credit(txn, ctx):
     """Renvoie un dict {status, label|suggestion, releves}. status :
     'rapproche' (loyer valide / CAF / eau retrouve de facon unique),
@@ -425,6 +430,10 @@ def match_credit(txn, ctx):
     toks = _name_tokens(txn["name"])
     tenants = ctx["tenants"]
     cands = [c for c in _credit_candidates(txn, ctx) if abs(c["amount"] - amount) < 0.01 and c["key"] not in ctx["used"]]
+    # payeur nomme = un locataire precis : ne jamais associer son virement a la part d'un autre locataire
+    payeurs = {t["id"] for t in tenants.values() if toks & _name_tokens(t.get("nom"))}
+    if payeurs:
+        cands = [c for c in cands if c["tenant_id"] in payeurs]
     name_ok = lambda c: bool(toks & _name_tokens((tenants.get(c["tenant_id"]) or {}).get("nom")))
     pool = [c for c in cands if c["validated"]] or cands
     if len(pool) > 1:
@@ -466,6 +475,37 @@ def match_credit(txn, ctx):
             return {"status": "suggestion", "suggestion": f"Correspond à : {label} — quittance non validée dans le GMAO"}
         if len(combos) > 1:
             return {"status": "suggestion", "suggestion": "Plusieurs regroupements possibles : " + " / ".join(" + ".join(c["label"] for c in cb) for cb in combos[:3])}
+    # un locataire peut regler plusieurs mois en un seul virement (arrieres, 2 a 4 mois) :
+    # chercher une combinaison unique de parts locataire du meme locataire dont la somme egale le virement
+    if not re.search(r"\bcaf\b", txn["name"], re.I):
+        loyers = [c for c in _credit_candidates(txn, ctx) if c["kind"] == "loyer" and c["key"] not in ctx["used"]]
+        par_loc = {}
+        for c in loyers:
+            if payeurs and c["tenant_id"] not in payeurs:
+                continue
+            par_loc.setdefault(c["tenant_id"], []).append(c)
+        combos = []
+        for lst in par_loc.values():
+            for n in range(2, min(4, len(lst)) + 1):
+                for combo in itertools.combinations(lst, n):
+                    if abs(sum(c["amount"] for c in combo) - amount) < 0.01:
+                        combos.append(combo)
+        if len(combos) > 1:   # plusieurs possibilites : la plus longue serie de mois, puis les mois les plus anciens
+            nmax = max(len(cb) for cb in combos)
+            combos = [cb for cb in combos if len(cb) == nmax]
+            if len(combos) > 1 and len({cb[0]["tenant_id"] for cb in combos}) == 1:
+                combos = [sorted(combos, key=lambda cb: sorted(c["ord"] for c in cb))[0]]
+        if len(combos) == 1:
+            combo = combos[0]
+            label = "Loyers réglés ensemble : " + " + ".join(c["label"].replace("Part locataire ", "", 1).split(" — ")[0] for c in combo) \
+                + " — " + tname_of(ctx, combo[0]["tenant_id"])
+            if not (toks & _name_tokens(tname_of(ctx, combo[0]["tenant_id"]))):
+                label += f" (payeur « {txn['name']} » ≠ locataire)"
+            if all(c["validated"] for c in combo):
+                for c in combo:
+                    ctx["used"].add(c["key"])
+                return {"status": "rapproche", "label": label, "releves": []}
+            return {"status": "suggestion", "suggestion": f"Correspond à : {label} — quittance non validée dans le GMAO"}
     # rien d'identique : pour un credit CAF, montrer ce qui a ete saisi pour aider au controle
     if re.search(r"\bcaf\b", txn["name"], re.I):
         near = {}
