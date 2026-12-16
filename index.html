@@ -6779,6 +6779,7 @@ function renderLocatif(){
           +(assuranceDateDisponible()?'<td style="white-space:nowrap">'+(inactive?'—':assuranceBadge(t))+'</td>':'')
           +'<td><span class="badge '+(inactive?'bgray':t.actif===false?'bgray':'bgreen')+'">'+(inactive?'Inactif':'Actif')+'</span></td>'
           +'<td style="white-space:nowrap">'
+            +'<button class="btn btn-sm" data-tenant-docs="'+t.id+'" title="Documents du locataire (bail, EDL, assurance...)">&#128193;</button> '
             +(canEdit()?'<button class="btn btn-sm" data-edit-tenant="'+t.id+'">&#9998;</button> ':'')
             +(canEdit()&&!inactive?'<button class="btn btn-sm" data-tenant-depart="'+t.id+'" title="Marquer le départ du locataire">&#128682;</button>':'')
           +'</td>'
@@ -12241,6 +12242,32 @@ function renderModal(){
     ${mf}`;
   }
 
+  // Documents d'un locataire, ouverts directement depuis sa ligne (sans passer par
+  // la fiche) : bail, etats des lieux, derniere attestation d'assurance, diagnostics.
+  if(m.type==='tenant-docs'){
+    const t=m.tenant;
+    const docs=[];
+    if(t.assurance_url)docs.push({ic:'🛡',label:'Attestation d\'assurance habitation (dernière)',url:t.assurance_url,sub:t.assurance_fin?'Échéance '+dateLabel(t.assurance_fin):''});
+    if(t.bail_url)docs.push({ic:'📄',label:'Bail',url:t.bail_url,sub:t.date_entree?'Entrée '+dateLabel(t.date_entree):''});
+    const edls=(S.logementEdl||[]).filter(e=>e.tenant_id===t.id&&e.pdf_url).sort((a,b)=>String(b.date||'').localeCompare(String(a.date||'')));
+    edls.forEach(e=>docs.push({ic:'🏠',label:'État des lieux '+(e.type==='sortie'?'de sortie':"d'entrée"),url:e.pdf_url,sub:e.date?dateLabel(e.date):''}));
+    if(t.edl_url&&!edls.some(e=>e.pdf_url.split('?')[0]===t.edl_url.split('?')[0]))docs.push({ic:'🏠',label:'État des lieux',url:t.edl_url,sub:''});
+    Object.entries(DIAG_LABELS).forEach(([k,label])=>{
+      const dd=t.bail_data?.['diag_'+k];
+      if(dd?.url)docs.push({ic:'📋',label,url:dd.url,sub:dd.date?dateLabel(dd.date):''});
+    });
+    html=`${mhd('Documents — '+t.nom)}
+    <div style="font-size:12px;color:var(--text2);margin-bottom:12px">${t.logement||''}</div>
+    ${docs.length?docs.map(d=>`<a href="${d.url}" target="_blank" rel="noopener" style="display:flex;align-items:center;gap:10px;padding:9px 10px;border:0.5px solid var(--border);border-radius:var(--radius);margin-bottom:6px;text-decoration:none;color:inherit">
+      <span style="font-size:18px">${d.ic}</span>
+      <span style="flex:1;font-size:13px">${d.label}${d.sub?`<span style="display:block;font-size:11px;color:var(--text2)">${d.sub}</span>`:''}</span>
+      <span style="font-size:12px;color:var(--text2)">Ouvrir ↗</span></a>`).join(''):'<div style="font-size:12px;color:var(--text2);padding:10px 0">Aucun document enregistré pour ce locataire.</div>'}
+    ${t.assurance_url?'':'<div style="font-size:12px;color:var(--amber);margin-top:6px">⚠ Aucune attestation d\'assurance enregistrée.</div>'}
+    <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:16px">
+      ${canEdit()?`<button class="btn" data-edit-tenant-from-docs="${t.id}">✎ Ouvrir la fiche</button>`:''}
+      <button class="btn btn-p" id="mc2">Fermer</button></div>`;
+  }
+
   // Depart d'un locataire : la seule action a faire disparaitre un locataire
   // de la liste "actifs" est un changement de statut (actif=false + date de
   // sortie), jamais une suppression - ca preserve tout son historique (bail,
@@ -16447,6 +16474,17 @@ function bindAll(){
     S.modal={type:'add-tenant',tenant:{logement:logStr}};render();
     setTimeout(()=>updateTenantZonesFull(existingZone,existingSub),200);
   });
+  document.querySelectorAll('[data-tenant-docs]').forEach(el=>el.onclick=e=>{
+    e.stopPropagation();
+    const t=S.tenants.find(x=>x.id===el.dataset.tenantDocs);
+    if(t){S.modal={type:'tenant-docs',tenant:t};render();}});
+  document.querySelectorAll('[data-edit-tenant-from-docs]').forEach(el=>el.onclick=()=>{
+    const t=S.tenants.find(x=>x.id===el.dataset.editTenantFromDocs);
+    if(!t)return;
+    const sep=(t.logement||'').includes(' — ')?' — ':' - ';
+    const parts=(t.logement||'').split(sep);
+    S.modal={type:'edit-tenant',tenant:t};render();
+    setTimeout(()=>updateTenantZonesFull(parts[1]||'',parts[2]||''),200);});
   document.querySelectorAll('[data-tenant-depart]').forEach(el=>el.onclick=()=>{
     const t=S.tenants.find(x=>x.id===el.dataset.tenantDepart);
     if(t)S.modal={type:'tenant-depart',tenant:t};render();});
