@@ -142,6 +142,7 @@ tr:last-child td{border-bottom:none}
 .modal-ov{position:fixed;inset:0;background:rgba(0,0,0,.5);display:flex;align-items:center;justify-content:center;z-index:200}
 .modal{background:var(--bg);border-radius:var(--radius-lg);border:0.5px solid var(--border);padding:20px;width:500px;max-width:96%;max-height:85vh;overflow-y:auto}
 .modal-hd{font-size:14px;font-weight:500;margin-bottom:14px;display:flex;justify-content:space-between;align-items:center}
+@media(max-width:700px){.modal.modal-liste{width:100%;max-width:100%;height:100%;max-height:100%;border:none;border-radius:0;box-sizing:border-box}}
 .xbtn{cursor:pointer;font-size:20px;color:var(--text2);background:none;border:none;line-height:1;padding:0}
 .tab-bar{display:flex;border-bottom:0.5px solid var(--border);margin-bottom:14px;overflow-x:auto}
 .tab{padding:7px 14px;font-size:12px;cursor:pointer;color:var(--text2);border-bottom:2px solid transparent;margin-bottom:-0.5px;white-space:nowrap}
@@ -4496,7 +4497,7 @@ function renderWorkOrders(){
         <button class="btn btn-sm" data-view-wo="${w.id}">👁 Consulter</button>
         ${isAdmin()&&w.status!=='done'?`<button class="btn btn-sm" data-devis-demande="${w.id}">📨 Devis</button>`:''}
         ${(canEdit()||isAdmin())?`<button class="btn btn-sm" data-edit-wo="${w.id}">✎ Modifier</button>`:''}
-        ${canEdit()&&(w.checklist||[]).length>0?`<button class="btn btn-sm" data-checklist-wo="${w.id}">📋 Check-list</button>`:''}
+        ${canEdit()&&(w.checklist||[]).length>0?`<button class="btn btn-sm btn-p" data-checklist-wo="${w.id}">🛒 Check-list</button>`:''}
         ${canEdit()&&w.status==='open'?`<button class="btn btn-sm btn-p" data-close-wo="${w.id}">✓ Terminer</button>`:''}
         ${isAdmin()?`<button class="btn btn-d btn-sm" data-del-wo="${w.id}">✕</button>`:''}
       </div>
@@ -10725,7 +10726,7 @@ function renderModal(){
     <div style="font-size:12px;font-weight:500;color:var(--text2);margin:10px 0 6px">🧾 Factures (${factWo.length})</div>
     ${factWo.map(fc=>`<div class="row"><div class="fg"><div class="fgs">${fc.fournisseur||'—'}${fc.description?' — '+fc.description:''}</div><div class="fgsub">${fc.montant_ttc!=null?parseFloat(fc.montant_ttc).toFixed(2)+' €':'—'}${fc.date?' · '+dateLabel(fc.date):''}</div></div>${(fc.drive_url||fc.document_url)?`<a href="${fc.drive_url||fc.document_url}" target="_blank" class="btn btn-sm">👁 Voir</a>`:''}${canEdit()?`<button type="button" class="btn btn-sm" data-edit-fact="${fc.id}" style="margin-left:4px">✎</button>`:''}${isAdmin()?`<button type="button" class="btn btn-d btn-sm" data-del-fact="${fc.id}" style="margin-left:4px">✕</button>`:''}</div>`).join('')}
     ${factWo.length===0?`<div style="font-size:12px;color:var(--text2);margin-bottom:8px">Aucune facture.</div>`:''}
-    ${(w.checklist||[]).length>0?`<div style="font-size:12px;font-weight:500;color:var(--text2);margin:10px 0 6px">🛠 Matériel (${(w.checklist||[]).filter(i=>i.fait).length}/${(w.checklist||[]).length})</div>
+    ${(w.checklist||[]).length>0?`${canEdit()?`<button type="button" class="btn btn-p" data-checklist-wo="${w.id}" style="width:100%;margin-top:10px;padding:10px">🛒 Ouvrir la check-list</button>`:''}<div style="font-size:12px;font-weight:500;color:var(--text2);margin:10px 0 6px">🛠 Matériel (${(w.checklist||[]).filter(i=>i.fait).length}/${(w.checklist||[]).length})</div>
       <div style="display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px">${w.checklist.map(item=>`<span style="font-size:10px;padding:2px 7px;border-radius:10px;background:${item.fait?'var(--green)':'var(--bg2)'};color:${item.fait?'#fff':'var(--text2)'};text-decoration:${item.fait?'line-through':''}">${item.qte||1}× ${item.nom}</span>`).join('')}</div>`:''}
     ${(w.journal||[]).length>0?`<div style="font-size:12px;font-weight:500;color:var(--text2);margin:10px 0 6px">📋 Journal (${w.journal.length})</div>
       ${w.journal.slice().reverse().map(e=>`<div style="background:var(--bg2);border-radius:var(--radius);padding:6px 8px;margin-bottom:4px;font-size:11px"><span style="color:var(--text2)">${e.date}</span>${e.by?` — ${e.by}`:''}<div style="margin-top:2px;color:var(--text)">${(e.note||'').replace(/(https?:\/\/\S+)/g,'<a href="$1" target="_blank" rel="noopener" style="color:var(--blue)">Lien</a>')}</div></div>`).join('')}`:''}
@@ -11579,23 +11580,20 @@ function renderModal(){
   if(m.type==='checklist-wo'){
     const w=m.wo;
     const items=w.checklist||[];
-    html=`${mhd('📋 Check-list — '+w.title)}
-    <div style="margin-bottom:12px">
-      ${items.map((item,idx)=>`
-        <div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-bottom:0.5px solid var(--border)">
-          <div style="width:22px;height:22px;border-radius:4px;border:2px solid ${item.fait?'var(--green)':'var(--border2)'};background:${item.fait?'var(--green)':'transparent'};display:flex;align-items:center;justify-content:center;flex-shrink:0;cursor:pointer" data-cl-toggle="${idx}">
-            ${item.fait?'<svg width="12" height="12" viewBox="0 0 12 12"><path d="M2 6l3 3 5-5" stroke="#fff" stroke-width="2" fill="none"/></svg>':''}
-          </div>
-          <span style="font-size:13px">${item.type==='cso'?'📦':'🔧'}</span>
-          <div style="flex:1">
-            <div style="font-size:13px;font-weight:500;${item.fait?'text-decoration:line-through;color:var(--text2)':''}">${item.nom}</div>
-            ${item.qte>1?`<div style="font-size:11px;color:var(--text2)">Quantité : ${item.qte}</div>`:''}
-          </div>
-        </div>`).join('')}
-      ${items.length===0?'<div style="color:var(--text2);font-size:12px">Aucun élément dans la check-list.</div>':''}
-    </div>
-    <div style="font-size:12px;color:var(--text2);text-align:center">${items.filter(i=>i.fait).length} / ${items.length} éléments validés</div>
-    ${mf}`;
+    // ecran de magasin : toute la ligne se touche, les articles coches descendent en bas
+    const ligne=([item,idx])=>`
+        <div data-cl-toggle="${idx}" style="display:flex;align-items:center;gap:12px;padding:14px 0;min-height:56px;border-bottom:0.5px solid var(--border);cursor:pointer;user-select:none">
+          <div style="width:28px;height:28px;border-radius:6px;border:2px solid ${item.fait?'var(--green)':'var(--border2)'};background:${item.fait?'var(--green)':'transparent'};color:#fff;font-size:18px;display:flex;align-items:center;justify-content:center;flex-shrink:0">${item.fait?'✓':''}</div>
+          <div style="flex:1;font-size:16px;line-height:1.35;${item.fait?'text-decoration:line-through;color:var(--text2)':''}">${escSig(item.nom)}</div>
+          <div style="font-size:15px;font-weight:700;text-align:right;white-space:nowrap;${item.fait?'color:var(--text2)':''}">${item.qte||1}${item.unite&&item.unite!=='u'?`<div style="font-size:11px;font-weight:400;color:var(--text2)">${escSig(item.unite)}</div>`:''}</div>
+        </div>`;
+    const numerotes=items.map((item,idx)=>[item,idx]);
+    const aPrendre=numerotes.filter(([i])=>!i.fait),pris=numerotes.filter(([i])=>i.fait);
+    html=`${mhd('🛒 '+escSig(w.title))}
+    <div style="font-size:13px;color:var(--text2)">${aPrendre.length?aPrendre.length+' article(s) à prendre':items.length?'Tout est coché':'Aucun élément dans la check-list.'} · ${pris.length} / ${items.length} cochés</div>
+    <div>${aPrendre.map(ligne).join('')}</div>
+    ${pris.length?`<div class="sec" style="margin-top:18px">Déjà pris</div><div>${pris.map(ligne).join('')}</div>`:''}
+    <button type="button" class="btn" id="mc2" style="width:100%;margin-top:16px;padding:12px">Fermer</button>`;
   }
 
   if(m.type==='quick-tool'){
@@ -13057,7 +13055,7 @@ function renderModal(){
   }
 
 
-  return `<div class="modal-ov" id="mov"><div class="modal">${html}</div></div>`;
+  return `<div class="modal-ov" id="mov"><div class="modal${m.type==='checklist-wo'?' modal-liste':''}">${html}</div></div>`;
 }
 
 function closeModal(){S.modal=null;render();}
@@ -17531,9 +17529,17 @@ function bindAll(){
     const idx=parseInt(el.dataset.clToggle);
     const w=S.modal?.wo;
     if(!w||!w.checklist) return;
-    w.checklist[idx].fait=!w.checklist[idx].fait;
-    await sb.from('work_orders').update({checklist:w.checklist}).eq('id',w.id);
-    render();
+    const item=w.checklist[idx];
+    // on coche tout de suite (reseau lent en magasin) sans remonter en haut de la liste
+    const reafficher=()=>{
+      const y=document.querySelector('.modal-liste')?.scrollTop||0;
+      render();
+      const l=document.querySelector('.modal-liste');if(l)l.scrollTop=y;
+    };
+    item.fait=!item.fait;
+    reafficher();
+    const{error}=await sb.from('work_orders').update({checklist:w.checklist}).eq('id',w.id);
+    if(error){item.fait=!item.fait;reafficher();alert('Coche non enregistrée (réseau ?) : '+error.message);}
   });
   // Checklist item toggle rapide (pastille directement sur la carte du BT,
   // sans ouvrir le modal) - jusqu'ici jamais cable malgre le curseur
