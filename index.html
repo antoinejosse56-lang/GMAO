@@ -63,7 +63,6 @@ html,body{color-scheme:light!important;background:#fff!important;color:#1a1a1a!i
 .hamburger svg{width:18px;height:18px;stroke:var(--text);stroke-width:2;fill:none}
 .sidebar-overlay{display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:99;cursor:pointer}
 @media(max-width:768px){
-  .hamburger{display:flex}
   .sidebar{position:fixed;top:0;left:0;height:100vh;z-index:100;transform:translateX(-100%);width:220px!important;min-width:220px!important}
   .sidebar.open{transform:translateX(0);box-shadow:4px 0 20px rgba(0,0,0,.15)}
   .sidebar-overlay.open{display:block}
@@ -3620,9 +3619,8 @@ function menuModele(){
 // Telephone : « Plus » ouvre une grille d'icones au-dessus de la barre.
 const ICONE_PLUS={tools:'🛠️',consommables:'📦',rangements:'🗄️',loans:'🤝',vehicles:'🚗',famille:'👨‍👩‍👧',users:'👥',settings:'⚙️'};
 function plusPanneauHtml({entrees}){
-  const plus=entrees.find(e=>e.id==='plus');
-  if(!plus||plus.enfants.length<2)return '';
-  return `<div class="plus-panneau" id="plus-panneau" hidden>${plus.enfants.map(e=>`<button type="button" class="${e.actif?'on':''}" data-nav="${e.id}"><span class="ico" aria-hidden="true">${ICONE_PLUS[e.base]||'📄'}</span><span>${e.nom}</span>${e.badge?`<span class="badge bred">${e.badge}</span>`:''}</button>`).join('')}</div>`;
+  const pages=entrees.find(e=>e.id==='plus')?.enfants||[];
+  return `<div class="plus-panneau" id="plus-panneau" hidden>${pages.map(e=>`<button type="button" class="${e.actif?'on':''}" data-nav="${e.id}"><span class="ico" aria-hidden="true">${ICONE_PLUS[e.base]||'📄'}</span><span>${e.nom}</span>${e.badge?`<span class="badge bred">${e.badge}</span>`:''}</button>`).join('')}<button type="button" id="btn-logout-bas"><span class="ico" aria-hidden="true">🚪</span><span>Déconnexion</span></button></div>`;
 }
 function sousMenuHtml({courante,bascule}){
   if(!courante||(courante.enfants.length<2&&!bascule))return '';
@@ -4199,7 +4197,8 @@ function renderApp(){
       <div class="plus-fond" id="plus-fond" hidden></div>
       <nav class="barre-bas" aria-label="Rubriques">
         ${plusPanneauHtml(navs)}
-        ${navs.entrees.map(e=>`<button type="button" class="${e.actif?'on':''}" ${e.id==='plus'&&e.enfants.length>1?'data-plus aria-expanded="false"':`data-nav="${e.cible}"`}${e.actif?' aria-current="page"':''}><span class="ico" aria-hidden="true">${e.icone}</span><span>${e.id==='plus'?'Plus':e.nom}</span>${e.badge?`<span class="badge bred">${e.badge}</span>`:''}</button>`).join('')}
+        ${navs.entrees.filter(e=>e.id!=='plus').map(e=>`<button type="button" class="${e.actif?'on':''}" data-nav="${e.cible}"${e.actif?' aria-current="page"':''}><span class="ico" aria-hidden="true">${e.icone}</span><span>${e.nom}</span>${e.badge?`<span class="badge bred">${e.badge}</span>`:''}</button>`).join('')}
+        ${(p=>`<button type="button" class="${p?.actif?'on':''}" data-plus aria-expanded="false"><span class="ico" aria-hidden="true">📦</span><span>Plus</span>${p?.badge?`<span class="badge bred">${p.badge}</span>`:''}</button>`)(navs.entrees.find(e=>e.id==='plus'))}
       </nav>
     </div>
     <div class="sidebar-overlay" id="sidebar-overlay"></div>
@@ -15950,7 +15949,10 @@ function bindAll(){
   document.querySelectorAll('[data-auj]').forEach(el=>el.onclick=()=>aujAller(el.dataset.auj));
   document.querySelectorAll('[data-auj-compte]').forEach(el=>el.onclick=()=>{S.aujCompte=el.dataset.aujCompte;render();});
   document.querySelectorAll('.auj-plus-tard').forEach(el=>el.ontoggle=()=>{S.aujPlusTard=el.open;});
-  if(q('btn-logout'))q('btn-logout').onclick=async()=>{await salaireCodeOublier();await GMAOSession.deconnecter();location.reload();};
+  const seDeconnecter=async()=>{await salaireCodeOublier();await GMAOSession.deconnecter();location.reload();};
+  if(q('btn-logout'))q('btn-logout').onclick=seDeconnecter;
+  // sur telephone la tuile est a portee de doigt : on confirme
+  if(q('btn-logout-bas'))q('btn-logout-bas').onclick=()=>{if(confirm('Se déconnecter ?'))seDeconnecter();};
   if(q('btn-back'))q('btn-back').onclick=()=>{S.view=S.assetDetailFrom||'topology';S.selectedAsset=null;render();};
   if(q('btn-add-tool'))q('btn-add-tool').onclick=()=>{S.modal={type:'add-tool'};render();};
   if(q('btn-add-vehicle'))q('btn-add-vehicle').onclick=()=>{S.modal={type:'add-asset',forceCategory:'Véhicule'};render();};
