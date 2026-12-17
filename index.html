@@ -14798,6 +14798,7 @@ function collectBailFormData(){
     type_habitat:lf?.type_habitat||'',regime:lf?.regime||'',periode_construction:lf?.periode_construction||'',
     nb_pieces:lf?.nb_pieces||'',chauffage:lf?.chauffage||'',eau_chaude:lf?.eau_chaude||'',
     equipements:lf?.equipements||'',parties_communes:lf?.parties_communes||'',tic:lf?.tic||'',
+    dpe_classe:lf?.dpe_classe||'',
     bailleur_nom:q('bail-bailleur-nom'),bailleur_rep:q('bail-bailleur-rep'),bailleur_adr:q('bail-bailleur-adr'),
     loc_nom:q('bail-loc-nom'),loc_nais:q('bail-loc-nais'),loc_lieu_nais:q('bail-loc-lieu-nais'),loc_natio:q('bail-loc-natio'),
     loc_email:q('bail-loc-email'),loc_tel:q('bail-loc-tel'),loc_adr:q('bail-loc-adr'),
@@ -14915,6 +14916,8 @@ function genBailPDF(bail,tenant){
     para('Surface habitable : '+(bail.surface?bail.surface+' m²':'—')+'. Nombre de pièces principales : '+(bail.nb_pieces||'—')+'.');
     if(bail.equipements)para("Éléments d'équipement du logement : "+bail.equipements+'.');
     para('Modalité de production de chauffage : '+(bail.chauffage||'—')+'. Modalité de production d\'eau chaude sanitaire : '+(bail.eau_chaude||'—')+'.');
+    if(bail.dpe_classe)para('Niveau de performance énergétique (DPE) : classe '+bail.dpe_classe+'.');
+    para("Rappel : un logement décent doit respecter les critères minimaux de performance suivants, en France métropolitaine : classe F du DPE à compter du 1er janvier 2025, classe E à compter du 1er janvier 2028, classe D à compter du 1er janvier 2034. La consommation d'énergie finale et le niveau de performance du logement sont déterminés selon la méthode du diagnostic de performance énergétique mentionné à l'article L. 126-26 du code de la construction et de l'habitation.");
   }
   para('B. Destination des locaux : '+(isComm?'usage commercial':'usage exclusif d\'habitation')+'.');
   para('C. Locaux et équipements accessoires à usage privatif du locataire : '+(bail.annexes||'aucun')+'.');
@@ -14950,7 +14953,11 @@ function genBailPDF(bail,tenant){
     para("En cas de pluralité de locataires, ceux-ci sont tenus conjointement, solidairement et indivisiblement à l'égard du bailleur au paiement des loyers, charges et accessoires dus en application du présent bail. La solidarité d'un locataire sortant et celle de sa caution prennent fin à la date d'effet du congé régulièrement délivré et lorsqu'un nouveau colocataire figure au bail ; à défaut, elle s'éteint au plus tard six mois après la date d'effet du congé.");
 
     title('VIII. Clause résolutoire');
-    para("Le bail sera résilié de plein droit en cas d'inexécution des obligations du locataire, notamment en cas de défaut de paiement des loyers, charges ou dépôt de garantie, de défaut d'assurance du locataire contre les risques locatifs, ou de troubles de voisinage constatés par une décision de justice définitive. Le bailleur doit préalablement faire délivrer un commandement de payer ou de faire, resté infructueux pendant le délai légal, avant de pouvoir faire constater judiciairement l'acquisition de la clause résolutoire.");
+    // Delais imposes par la loi du 27/07/2023, repris dans le contrat type (decret du 6/07/2026).
+    para('Le bail sera résilié de plein droit :');
+    para('  • en cas de défaut de paiement du loyer ou des charges aux termes convenus, ou de non-versement du dépôt de garantie. Cette clause ne produit effet que six semaines après un commandement de payer demeuré infructueux ;');
+    para("  • en cas de non-souscription d'une assurance des risques locatifs. Cette clause ne produit effet qu'un mois après un commandement demeuré infructueux ;");
+    para("  • en cas de non-respect de l'obligation d'user paisiblement des locaux loués, résultant de troubles de voisinage constatés par une décision de justice passée en force de chose jugée.");
 
     title('IX. Honoraires de location');
     para("Le présent contrat est conclu directement entre le bailleur et le locataire, sans intermédiaire mandaté : aucun honoraire de location n'est dû à ce titre.");
@@ -15068,6 +15075,15 @@ async function mergeBailWithDiagnostics(jsDoc,bail,tenant){
   for(const p of (tenant?.identite_photos||[]))if(p.url)await embedAnnex(p.url,p.label||'Pièce d\'identité',false);
 
   if(bail.type_bail!=='commercial'&&tenant?.assurance_url)await embedAnnex(tenant.assurance_url,"Attestation d'assurance habitation",false);
+
+  // Notice d'information obligatoire : texte officiel (arrete du 29 mai 2015, version du
+  // 9 octobre 2026, JO du 17/10/2026). Sans elle le bail est incomplet : on bloque.
+  if(bail.type_bail!=='commercial'){
+    const r=await fetch('notice-information-bail.pdf');
+    if(!r.ok)throw new Error("Notice d'information introuvable : le bail n'a pas été généré.");
+    const notice=await PDFDocument.load(await r.arrayBuffer());
+    (await finalDoc.copyPages(notice,notice.getPageIndices())).forEach(p=>finalDoc.addPage(p));
+  }
 
   const parB=bail.paraphe_bailleur?await finalDoc.embedPng(dataUrlToUint8(bail.paraphe_bailleur)):null;
   const parL=bail.paraphe_locataire?await finalDoc.embedPng(dataUrlToUint8(bail.paraphe_locataire)):null;
@@ -16360,6 +16376,7 @@ function bindAll(){
         const mergedBytes=await mergeBailWithDiagnostics(doc,bail,S.modal.tenant||{});
         const blob=new Blob([mergedBytes],{type:'application/pdf'});
         window.open(URL.createObjectURL(blob),'_blank');
+      }catch(e){alert('Erreur : '+e.message);
       }finally{btnPreviewBail.disabled=false;btnPreviewBail.textContent='👁 Prévisualiser';}
     };
     const btnSaveBail=document.getElementById('btn-save-bail');
@@ -16409,6 +16426,7 @@ function bindAll(){
         closeModal();render();
         // Tout le monde a signe : la copie part a chacun.
         await sendBailEmail(t,true);
+      }catch(e){alert('Erreur : '+e.message);
       }finally{btnSaveBail.disabled=false;btnSaveBail.textContent='✓ Enregistrer le bail signé';}
     };
   }
